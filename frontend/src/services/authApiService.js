@@ -1,0 +1,35 @@
+// Chamadas ao backend FastAPI para o fluxo "esqueci a senha".
+// Mesmo padrão de gaitaApiService.js: base configurável por VITE_API_BASE_URL,
+// caindo no localhost de dev quando a variável não está definida.
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000';
+
+// Dispara o e-mail de redefinição. O backend responde 200 mesmo quando o
+// e-mail não está cadastrado (não revela isso), então aqui só interessa se a
+// requisição foi entregue — a mensagem para o usuário é sempre genérica.
+export async function pedirRedefinicaoSenha(email) {
+  const res = await fetch(`${API_BASE_URL}/auth/esqueci-senha`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email })
+  });
+  return res.ok;
+}
+
+// Grava a nova senha (já com hash SHA-256, igual ao cadastro) usando o token
+// recebido por e-mail. Lança Error com a mensagem do backend quando o link
+// está inválido/expirado (HTTP 400).
+export async function redefinirSenha({ token, senhaHash }) {
+  const res = await fetch(`${API_BASE_URL}/auth/redefinir-senha`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token, senha_hash: senhaHash })
+  });
+
+  const data = await res.json().catch(() => ({}));
+
+  if (!res.ok) {
+    throw new Error(data.detail || 'Não foi possível redefinir a senha.');
+  }
+
+  return data;
+}

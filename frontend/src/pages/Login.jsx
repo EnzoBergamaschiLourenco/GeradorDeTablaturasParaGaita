@@ -5,6 +5,7 @@ import { useAnimatedNavigate, fadeStyle } from '../hooks/useAnimatedNavigate';
 import { useIsCompactBar } from '../hooks/useMediaQuery';
 import { useCarregamentoMinimo, usePontinhos } from '../hooks/useCarregamento';
 import { registrarUsuario, buscarUsuarioPorCredenciais } from '../services/authService';
+import { pedirRedefinicaoSenha } from '../services/authApiService';
 import { useModal } from '../hooks/useModal';
 import { REGRAS_SENHA, requisitosNaoAtendidos, senhaAtendeRequisitos } from '../utils/senha';
 
@@ -197,7 +198,7 @@ export default function Login() {
     setLoading(false);
   };
 
-  const handleRecoverPassword = (e) => {
+  const handleRecoverPassword = async (e) => {
     e.preventDefault();
 
     if (!emailValido(email)) {
@@ -207,7 +208,20 @@ export default function Login() {
     }
     setEmailInvalido(false);
 
-    showAlert("Um email com orientações de redefinição de senha foi enviado!", "Recuperação de Senha", "info");
+    setLoading(true);
+    try {
+      await pedirRedefinicaoSenha(email.trim());
+    } catch {
+      // A mensagem ao usuário é a mesma com ou sem erro: não revela se o
+      // e-mail existe nem se o envio de fato ocorreu.
+    }
+    setLoading(false);
+
+    showAlert(
+      'Se este e-mail estiver cadastrado, enviamos um link para redefinir a senha. Verifique também a caixa de spam.',
+      'Recuperação de senha',
+      'info'
+    );
     trocarModo('login');
   };
 
@@ -295,8 +309,8 @@ export default function Login() {
                 style={{ ...inputStyle, ...(emailInvalido ? bordaInvalida : {}) }}
               />
 
-              <button style={buttonStyle} type="submit">
-                Enviar recuperação
+              <button style={buttonStyle} type="submit" disabled={processandoMin}>
+                {processandoMin ? `Enviando${pontosProc}` : 'Enviar recuperação'}
               </button>
 
               <p style={linkStyle} onClick={() => trocarModo('login')}>

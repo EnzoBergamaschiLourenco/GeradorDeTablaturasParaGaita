@@ -5,6 +5,7 @@ import Perfil from './pages/Perfil';
 import VisualizarTabs from './pages/VisualizarTabs';
 import CriarTabs from './pages/CriarTabs';
 import MontarTablatura from './pages/MontarTablatura';
+import RedefinirSenha from './pages/RedefinirSenha';
 
 function App() {
   return (
@@ -16,6 +17,7 @@ function App() {
         <Route path="/VisualizarTabs" element={<VisualizarTabs />} />
         <Route path="/CriarTabs" element={<CriarTabs />} />
         <Route path="/MontarTablatura" element={<MontarTablatura />} />
+        <Route path="/RedefinirSenha" element={<RedefinirSenha />} />
       </Routes>
     </Router>
   );
