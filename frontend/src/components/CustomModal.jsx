@@ -16,7 +16,7 @@ export default function CustomModal({ isOpen, title, message, type = 'info', onC
         <h3 style={{ color: isDanger ? 'var(--color-danger-strong)' : 'var(--color-primary)', margin: '0 0 10px', paddingRight: '28px' }}>
           {title || 'Confirmação'}
         </h3>
-        <p style={{ color: 'var(--color-text-main)', marginBottom: '20px', fontSize: '15px' }}>
+        <p style={{ color: 'var(--color-text-main)', marginBottom: '20px', fontSize: '15px', whiteSpace: 'pre-line' }}>
           {message}
         </p>
 

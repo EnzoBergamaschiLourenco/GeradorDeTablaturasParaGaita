@@ -74,14 +74,34 @@ export default function CriarTabs() {
 
   const [sugestoes, setSugestoes] = useState([]);
   const debounceRef = useRef(null);
+  const autocompleteRef = useRef(null);
+  const skipSearchRef = useRef(false);
+
   // Valor atual do campo, para descartar respostas que chegam fora de ordem.
   const musicaRef = useRef(musica);
   useEffect(() => { musicaRef.current = musica; });
+
+  // Fecha as sugestões ao clicar fora do componente de autocomplete
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (autocompleteRef.current && !autocompleteRef.current.contains(event.target)) {
+        setSugestoes([]);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   // ===== BUSCA COM DEBOUNCE PARA SUGESTÕES =====
   // Casa e ranqueia no cliente (acento-insensível) sobre a lista leve
   // cacheada; depois hidrata só as 5 escolhidas (com a letra).
   useEffect(() => {
+    if (skipSearchRef.current) {
+      skipSearchRef.current = false;
+      setSugestoes([]);
+      return;
+    }
+
     if (!musica || musica.trim().length < 2) {
       setSugestoes([]);
       return;
@@ -125,6 +145,7 @@ export default function CriarTabs() {
   }, [musica]);
 
   const selecionarSugestao = (item) => {
+    skipSearchRef.current = true;
     setMusica(item.nome);
     setAutorMusica(item.autor || '');
     setLetra(item.letra || '');
@@ -264,9 +285,9 @@ export default function CriarTabs() {
 
     if (!midiSelecionado) {
       if (!musica.trim() || !autorMusica.trim() || !letra.trim()) {
-          showAlert("Preencha Nome, Autor e Letra da música.", "Aviso", "info");
+        showAlert("Preencha Nome, Autor e Letra da música.", "Aviso", "info");
       } else {
-          showAlert("Selecione um arquivo MIDI na coluna da direita para prosseguir.", "Aviso", "info");
+        showAlert("Selecione um arquivo MIDI na coluna da direita para prosseguir.", "Aviso", "info");
       }
       return;
     }
@@ -312,6 +333,18 @@ export default function CriarTabs() {
     } finally {
       setLoading(false);
     }
+  };
+
+  // ===== INFORMAÇÃO SOBRE MIDI =====
+  const handleInfoMidi = () => {
+    showAlert(
+      "Arquivos MIDI (.mid ou .midi) contêm as notas e tempos das músicas, permitindo que o HarmonicaTabs traduza a música para comandos da sua gaita.\n\n" +
+      "💡 Como encontrar MIDIs:\n" +
+      "1. Pesquise no Google por: \"[Nome da música] midi download\" ou \"[Nome da música] [Nome do artista] midi\".\n" +
+      "2. Baixe o arquivo no formato .mid/.midi e faça o upload aqui no botão 'Adicionar Novo MIDI'.",
+      "O que são arquivos MIDI?",
+      "info"
+    );
   };
 
   // Assim que música + autor estão preenchidos, o retângulo expande e o painel
@@ -386,13 +419,16 @@ export default function CriarTabs() {
             <div style={{ ...formPanel(mostrarMidi), ...(isStacked ? { flex: 'none', width: '100%' } : {}) }}>
 
               <div style={{ ...formScroll, ...(isStacked ? { overflow: 'visible', flex: 'none' } : {}) }}>
-                <div style={{ position: 'relative' }}>
+                <div ref={autocompleteRef} style={{ position: 'relative' }}>
                   <label style={labelStyle}>Nome da Música</label>
                   <input
                     style={inputStyle}
                     placeholder="Ex: Asa Branca"
                     value={musica}
-                    onChange={(e) => setMusica(e.target.value)}
+                    onChange={(e) => {
+                      skipSearchRef.current = false;
+                      setMusica(e.target.value);
+                    }}
                   />
 
                   {sugestoes.length > 0 && (
@@ -453,121 +489,129 @@ export default function CriarTabs() {
               <div style={isStacked
                 ? { display: 'grid', gridTemplateRows: midiVisivel ? '1fr' : '0fr', opacity: midiVisivel ? 1 : 0, transition: 'grid-template-rows 350ms ease, opacity 300ms ease' }
                 : { display: 'contents' }}>
-              <div style={isStacked ? { overflow: 'hidden' } : { display: 'contents' }}>
-              <div style={{ ...midiPanel, ...(isStacked ? { flex: 'none', width: '100%' } : {}) }}>
-                <h3 style={midiTitulo}>
-                  Arquivos MIDI: {musica}
-                </h3>
-
-                {/* Ordenar por — fixo, junto do subtítulo */}
-                {!midiSelecionado && arquivosMidi.length > 1 && (
-                  <label style={ordenarMidiLabel}>
-                    Ordenar por:
-                    <select
-                      value={ordenacaoMidi}
-                      onChange={(e) => setOrdenacaoMidi(e.target.value)}
-                      style={ordenarMidiSelect}
-                    >
-                      {OPCOES_ORDENACAO_MIDI.map((opcao) => (
-                        <option key={opcao.valor} value={opcao.valor}>{opcao.rotulo}</option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-
-                <div style={{ ...midiScroll, ...(isStacked ? { overflow: 'visible', flex: 'none' } : {}) }}>
-                {/* key muda ao selecionar/trocar => o React remonta e a
-                    animação .ht-fade-swap toca, em vez de trocar de repente. */}
-                <div
-                  key={midiSelecionado ? `midi-sel-${midiSelecionado.id}` : 'midi-lista'}
-                  className="ht-fade-swap"
-                  style={midiListContainer}
-                >
-
-              {midiSelecionado ? (
-                <div style={{ ...midiCardStyle, border: '2px solid var(--color-primary)', backgroundColor: 'var(--color-bg-highlight)' }}>
-                  <div style={iconBoxPrimary}>🎵</div>
-                  <div style={{ flex: 1, minWidth: 0, paddingLeft: 15, textAlign: 'left', overflow: 'hidden' }}>
-                    <span
-                      title={midiSelecionado.arquivo_midi}
-                      style={{ color: 'var(--color-text-main)', fontWeight: 'bold', display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: '14px' }}
-                    >
-                      {midiSelecionado.arquivo_midi}
-                    </span>
-                    <small style={{ color: 'var(--color-primary)', fontSize: 12, fontWeight: 'bold' }}>MIDI Selecionado</small>
-                  </div>
-                  <button
-                    style={{ ...useMidiButton, backgroundColor: 'var(--color-danger-strong)', boxShadow: 'none' }}
-                    onClick={() => setMidiSelecionado(null)}
-                  >
-                    Trocar
-                  </button>
-                </div>
-              ) : (
-                <>
-                  <div style={midiCardStyle}>
-                    <div style={iconBoxPrimary}>+</div>
-                    <div style={{ flex: 1, paddingLeft: 15, textAlign: 'left' }}>
-                      <span style={{ color: 'var(--color-text-main)', fontWeight: 'bold', fontSize: '15px' }}>Adicionar Novo MIDI</span>
-                      <small style={{ display: 'block', color: 'var(--color-text-muted)', fontSize: 12, marginTop: 2 }}>Fazer upload do arquivo .mid / .midi</small>
-                    </div>
-                    <button style={uploadButton} onClick={() => fileInputRef.current.click()} disabled={uploadingMidi}>
-                      {uploadingMidi ? '...' : 'Selecionar'}
-                    </button>
-                    <input type="file" ref={fileInputRef} style={{ display: 'none' }} accept=".mid,.midi" onChange={handleFileUpload} />
-                  </div>
-
-                  {arquivosMidiOrdenados.map((midi) => (
-                    <div key={midi.id} style={midiCardStyle}>
-                      <div style={iconBoxSecondary}>🎵</div>
-                      <div style={{ flex: 1, minWidth: 0, paddingLeft: 15, textAlign: 'left', overflow: 'hidden' }}>
-                        <span title={midi.arquivo_midi} style={{ color: 'var(--color-text-main)', fontWeight: 'bold', display: 'block', whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden', fontSize: '14px' }}>
-                          {midi.arquivo_midi}
-                        </span>
-
-                        {/* EXIBIÇÃO EM ESTRELAS COM SUPORTE A MEIO PREENCHIMENTO */}
-                        <div style={{ display: 'flex', gap: '2px', marginTop: '4px' }}>
-                          {[1, 2, 3, 4, 5].map((star) => {
-                            const notaArredondada = Math.round((midi.mediaNota || 0) * 2) / 2;
-                            let styleEstrela = { color: 'var(--color-border-soft)' }; // Vazia por padrão
-
-                            if (notaArredondada >= star) {
-                              styleEstrela = { color: 'var(--color-warning)' }; // Totalmente preenchida
-                            } else if (notaArredondada === star - 0.5) {
-                              styleEstrela = {
-                                background: 'linear-gradient(90deg, var(--color-warning) 50%, var(--color-border-soft) 50%)',
-                                WebkitBackgroundClip: 'text',
-                                WebkitTextFillColor: 'transparent',
-                                display: 'inline-block'
-                              }; // Meia estrela preenchida com gradiente
-                            }
-
-                            return (
-                              <span key={star} style={{ fontSize: '16px', ...styleEstrela }}>
-                                ★
-                              </span>
-                            );
-                          })}
-                        </div>
-                      </div>
-                      <button style={useMidiButton} onClick={() => setMidiSelecionado(midi)}>
-                        Usar
+                <div style={isStacked ? { overflow: 'hidden' } : { display: 'contents' }}>
+                  <div style={{ ...midiPanel, ...(isStacked ? { flex: 'none', width: '100%' } : {}) }}>
+                    <h3 style={midiTitulo}>
+                      Arquivos MIDI: {musica}
+                      <button
+                        type="button"
+                        onClick={handleInfoMidi}
+                        title="O que são arquivos MIDI?"
+                        style={btnInfoMidiStyle}
+                      >
+                        ?
                       </button>
-                    </div>
-                  ))}
+                    </h3>
 
-                  {arquivosMidi.length === 0 && (
-                    <p style={{ color: 'var(--color-text-muted)', textAlign: 'center', marginTop: 20, fontSize: 14, lineHeight: '1.5' }}>
-                      Nenhum arquivo MIDI encontrado.<br />
-                      {!musicaId && <strong style={{ color: 'var(--color-danger)' }}>Insira a letra ao lado para liberar uploads!</strong>}
-                    </p>
-                  )}
-                </>
-              )}
+                    {/* Ordenar por — fixo, junto do subtítulo */}
+                    {!midiSelecionado && arquivosMidi.length > 1 && (
+                      <label style={ordenarMidiLabel}>
+                        Ordenar por:
+                        <select
+                          value={ordenacaoMidi}
+                          onChange={(e) => setOrdenacaoMidi(e.target.value)}
+                          style={ordenarMidiSelect}
+                        >
+                          {OPCOES_ORDENACAO_MIDI.map((opcao) => (
+                            <option key={opcao.valor} value={opcao.valor}>{opcao.rotulo}</option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+
+                    <div style={{ ...midiScroll, ...(isStacked ? { overflow: 'visible', flex: 'none' } : {}) }}>
+                      {/* key muda ao selecionar/trocar => o React remonta e a
+                    animação .ht-fade-swap toca, em vez de trocar de repente. */}
+                      <div
+                        key={midiSelecionado ? `midi-sel-${midiSelecionado.id}` : 'midi-lista'}
+                        className="ht-fade-swap"
+                        style={midiListContainer}
+                      >
+
+                        {midiSelecionado ? (
+                          <div style={{ ...midiCardStyle, border: '2px solid var(--color-primary)', backgroundColor: 'var(--color-bg-highlight)' }}>
+                            <div style={iconBoxPrimary}>🎵</div>
+                            <div style={{ flex: 1, minWidth: 0, paddingLeft: 15, textAlign: 'left', overflow: 'hidden' }}>
+                              <span
+                                title={midiSelecionado.arquivo_midi}
+                                style={{ color: 'var(--color-text-main)', fontWeight: 'bold', display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: '14px' }}
+                              >
+                                {midiSelecionado.arquivo_midi}
+                              </span>
+                              <small style={{ color: 'var(--color-primary)', fontSize: 12, fontWeight: 'bold' }}>MIDI Selecionado</small>
+                            </div>
+                            <button
+                              style={{ ...useMidiButton, backgroundColor: 'var(--color-danger-strong)', boxShadow: 'none' }}
+                              onClick={() => setMidiSelecionado(null)}
+                            >
+                              Trocar
+                            </button>
+                          </div>
+                        ) : (
+                          <>
+                            <div style={midiCardStyle}>
+                              <div style={iconBoxPrimary}>+</div>
+                              <div style={{ flex: 1, paddingLeft: 15, textAlign: 'left' }}>
+                                <span style={{ color: 'var(--color-text-main)', fontWeight: 'bold', fontSize: '15px' }}>Adicionar Novo MIDI</span>
+                                <small style={{ display: 'block', color: 'var(--color-text-muted)', fontSize: 12, marginTop: 2 }}>Fazer upload do arquivo .mid / .midi</small>
+                              </div>
+                              <button style={uploadButton} onClick={() => fileInputRef.current.click()} disabled={uploadingMidi}>
+                                {uploadingMidi ? '...' : 'Selecionar'}
+                              </button>
+                              <input type="file" ref={fileInputRef} style={{ display: 'none' }} accept=".mid,.midi" onChange={handleFileUpload} />
+                            </div>
+
+                            {arquivosMidiOrdenados.map((midi) => (
+                              <div key={midi.id} style={midiCardStyle}>
+                                <div style={iconBoxSecondary}>🎵</div>
+                                <div style={{ flex: 1, minWidth: 0, paddingLeft: 15, textAlign: 'left', overflow: 'hidden' }}>
+                                  <span title={midi.arquivo_midi} style={{ color: 'var(--color-text-main)', fontWeight: 'bold', display: 'block', whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden', fontSize: '14px' }}>
+                                    {midi.arquivo_midi}
+                                  </span>
+
+                                  {/* EXIBIÇÃO EM ESTRELAS COM SUPORTE A MEIO PREENCHIMENTO */}
+                                  <div style={{ display: 'flex', gap: '2px', marginTop: '4px' }}>
+                                    {[1, 2, 3, 4, 5].map((star) => {
+                                      const notaArredondada = Math.round((midi.mediaNota || 0) * 2) / 2;
+                                      let styleEstrela = { color: 'var(--color-border-soft)' }; // Vazia por padrão
+
+                                      if (notaArredondada >= star) {
+                                        styleEstrela = { color: 'var(--color-warning)' }; // Totalmente preenchida
+                                      } else if (notaArredondada === star - 0.5) {
+                                        styleEstrela = {
+                                          background: 'linear-gradient(90deg, var(--color-warning) 50%, var(--color-border-soft) 50%)',
+                                          WebkitBackgroundClip: 'text',
+                                          WebkitTextFillColor: 'transparent',
+                                          display: 'inline-block'
+                                        }; // Meia estrela preenchida com gradiente
+                                      }
+
+                                      return (
+                                        <span key={star} style={{ fontSize: '16px', ...styleEstrela }}>
+                                          ★
+                                        </span>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                                <button style={useMidiButton} onClick={() => setMidiSelecionado(midi)}>
+                                  Usar
+                                </button>
+                              </div>
+                            ))}
+
+                            {arquivosMidi.length === 0 && (
+                              <p style={{ color: 'var(--color-text-muted)', textAlign: 'center', marginTop: 20, fontSize: 14, lineHeight: '1.5' }}>
+                                Nenhum arquivo MIDI encontrado.<br />
+                                {!musicaId && <strong style={{ color: 'var(--color-danger)' }}>Insira a letra ao lado para liberar uploads!</strong>}
+                              </p>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
                 </div>
-                </div>
-              </div>
-              </div>
               </div>
             )}
 
@@ -666,3 +710,4 @@ const iconBoxPrimary = { width: 42, height: 42, backgroundColor: 'var(--color-bg
 const iconBoxSecondary = { width: 42, height: 42, backgroundColor: 'var(--color-bg-icon-secondary)', color: 'var(--color-secondary-blue)', display: 'flex', justifyContent: 'center', alignItems: 'center', borderRadius: '10px', fontSize: '18px' };
 const uploadButton = { padding: '8px 14px', backgroundColor: 'var(--color-success-alt)', color: 'var(--color-text-on-primary)', border: 'none', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px', boxShadow: '0 4px 10px var(--shadow-button-success-alt)' };
 const useMidiButton = { padding: '8px 16px', backgroundColor: 'var(--color-primary)', color: 'var(--color-text-on-primary)', border: 'none', borderRadius: '10px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px', boxShadow: '0 4px 10px var(--shadow-button-primary-faint)' };
+const btnInfoMidiStyle = { display: 'inline-flex', justifyContent: 'center', alignItems: 'center', width: '24px', height: '24px', borderRadius: '50%', backgroundColor: 'var(--color-primary)', color: 'var(--color-text-on-primary)', border: 'none', fontSize: '13px', fontWeight: 'bold', cursor: 'pointer', marginLeft: '8px', verticalAlign: 'middle', boxShadow: '0 2px 6px var(--shadow-button-primary-faint)'};
