@@ -422,17 +422,24 @@ export default function MontarTablatura() {
   };
 
   // Escolhe a melhor oitava (perfeita e mais próxima de 0) dentre as opções testadas pelo backend
+  // Escolhe a melhor combinação (oitava + semitom) dentre as opções testadas pelo backend
   const escolherMelhorOitava = (data) => {
     const perfect0 = data.findIndex(p => p.offset === 0 && p.perfeita);
     if (perfect0 !== -1) return perfect0;
 
+    // Prioriza match perfeito na oitava original (oitava_offset === 0) antes de pular oitavas
     let perfects = data.map((p, i) => ({ ...p, index: i })).filter(p => p.perfeita);
     if (perfects.length > 0) {
-      perfects.sort((a, b) => Math.abs(a.offset) - Math.abs(b.offset));
+      perfects.sort((a, b) => {
+        const aMesmaOitava = (a.oitava_offset ?? a.offset) === 0 ? 0 : 1;
+        const bMesmaOitava = (b.oitava_offset ?? b.offset) === 0 ? 0 : 1;
+        if (aMesmaOitava !== bMesmaOitava) return aMesmaOitava - bMesmaOitava;
+        return Math.abs(a.offset) - Math.abs(b.offset);
+      });
       return perfects[0].index;
     }
 
-    // Se nenhuma é perfeita, pega a que tiver menos detalhes faltando
+    // Se nenhuma é perfeita, pega a que tiver menos detalhes faltando (preferindo offset 0 no empate)
     let imperfects = data.map((p, i) => ({ ...p, index: i }));
     imperfects.sort((a, b) => {
       if (a.detalhes.length !== b.detalhes.length) return a.detalhes.length - b.detalhes.length;
@@ -623,17 +630,39 @@ export default function MontarTablatura() {
     }
   };
 
-  const handleMudancaOitava = (parteId, novaOitavaIndex) => {
-    const opcao = dadosOitavas[parteId].posicoes[novaOitavaIndex];
+  const handleMudancaTransposicao = (parteId, novaOitavaOffset, novoSemitomOffset) => {
+    const info = dadosOitavas[parteId];
+    if (!info) return;
+
+    const posicoes = info.posicoes;
+    // Procura a combinação exata (oitava + semitom). Se a nova oitava não suportar o semitom atual
+    // por limite de alcance do MIDI, faz fallback para o semitom válido mais próximo dentro dessa oitava.
+    let novoIndex = posicoes.findIndex(
+      p => (p.oitava_offset ?? p.offset) === novaOitavaOffset && (p.semitom_offset ?? 0) === novoSemitomOffset
+    );
+
+    if (novoIndex === -1) {
+      const candidatosNaOitava = posicoes
+        .map((p, idx) => ({ p, idx }))
+        .filter(({ p }) => (p.oitava_offset ?? p.offset) === novaOitavaOffset);
+
+      if (candidatosNaOitava.length === 0) return;
+      candidatosNaOitava.sort(
+        (a, b) => Math.abs((a.p.semitom_offset ?? 0) - novoSemitomOffset) - Math.abs((b.p.semitom_offset ?? 0) - novoSemitomOffset)
+      );
+      novoIndex = candidatosNaOitava[0].idx;
+    }
+
+    const opcao = posicoes[novoIndex];
 
     // Se for perfeita nativamente, OU se já foi ajustada e salva pelo usuário antes
     if (opcao.perfeita || opcao.tablatura) {
       setDadosOitavas(prev => ({
-        ...prev, [parteId]: { ...prev[parteId], selecionada: novaOitavaIndex }
+        ...prev,
+        [parteId]: { ...prev[parteId], selecionada: novoIndex }
       }));
       atualizarNotasDoCard(parteId, opcao.tablatura);
     } else {
-      // Adiciona (ou substitui) o ajuste pendente dessa parte no modal agrupado
       const parte = partesAdicionadas.find(p => p.id === parteId);
       const mapInicial = {};
       opcao.detalhes.forEach(item => { mapInicial[item.nota_midi_original] = item.sugestao_comando; });
@@ -647,10 +676,9 @@ export default function MontarTablatura() {
           detalhes: opcao.detalhes,
           comandosDisponiveis: opcao.comandos_disponiveis,
           mapeamento: mapInicial,
-          novaOitavaIndex
+          novaOitavaIndex: novoIndex
         }
       ]));
-      // Obs: Não atualizamos 'selecionada' no estado, assim o <select> só muda se o modal for confirmado.
     }
   };
 
@@ -1222,28 +1250,91 @@ export default function MontarTablatura() {
                 {cardExpandido ? '▼' : '▶'} {parte.nome}
               </span>
 
-              {oitavaInfo && oitavaInfo.posicoes.length > 1 && (
-                <select
-                  value={oitavaInfo.selecionada}
-                  onClick={e => e.stopPropagation()}
-                  onChange={e => handleMudancaOitava(parte.id, parseInt(e.target.value))}
-                  style={{ ...s.selectOitavaStyle, ...(isCoarse ? { minHeight: '36px', fontSize: '13px' } : {}) }}
-                >
-                  {oitavaInfo.posicoes.map((p, idx) => {
-                    // AQUI: A estrela só aparece se a oitava for nativamente perfeita e não tiver o ajuste manual
-                    const isNativa = p.perfeita && !p.ajustadaManualmente;
+              {oitavaInfo && oitavaInfo.posicoes.length > 1 && (() => {
+                const posicoes = oitavaInfo.posicoes;
+                const selecionadaObj = posicoes[oitavaInfo.selecionada] || posicoes[0];
+                const oitavaAtual = selecionadaObj.oitava_offset ?? selecionadaObj.offset;
+                const semitomAtual = selecionadaObj.semitom_offset ?? 0;
 
-                    const labelOitava = p.offset === 0 ? 'Oitava Original'
-                      : p.offset > 0 ? `+${p.offset / 12} Oitava` : `${p.offset / 12} Oitava`;
+                // Agrupa oitavas únicas presentes em posicoes e conta quantos semitons têm match perfeito nativo em cada uma
+                const oitavasMap = new Map();
+                posicoes.forEach(p => {
+                  const oit = p.oitava_offset ?? p.offset;
+                  if (!oitavasMap.has(oit)) {
+                    oitavasMap.set(oit, { oitavaOffset: oit, perfeitosNativos: 0 });
+                  }
+                  if (p.perfeita && !p.ajustadaManualmente) {
+                    oitavasMap.get(oit).perfeitosNativos += 1;
+                  }
+                });
+                const listaOitavas = Array.from(oitavasMap.values()).sort((a, b) => a.oitavaOffset - b.oitavaOffset);
 
-                    return (
-                      <option key={idx} value={idx}>
-                        {isNativa ? '⭐ ' : ''}{labelOitava}
-                      </option>
-                    );
-                  })}
-                </select>
-              )}
+                // Filtra apenas os semitons válidos dentro da oitava selecionada (respeitando limites do MIDI)
+                const semitonsNaOitava = posicoes
+                  .filter(p => (p.oitava_offset ?? p.offset) === oitavaAtual)
+                  .sort((a, b) => (a.semitom_offset ?? 0) - (b.semitom_offset ?? 0));
+
+                return (
+                  <div
+                    style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}
+                    onClick={e => e.stopPropagation()}
+                  >
+                    {/* Seletor dinâmico de Oitava */}
+                    {listaOitavas.length > 1 && (
+                      <select
+                        value={oitavaAtual}
+                        onChange={e => handleMudancaTransposicao(parte.id, parseInt(e.target.value, 10), semitomAtual)}
+                        style={{ ...s.selectOitavaStyle, ...(isCoarse ? { minHeight: '36px', fontSize: '13px' } : {}) }}
+                        title="Deslocar oitava da track"
+                      >
+                        {listaOitavas.map(({ oitavaOffset, perfeitosNativos }) => {
+                          const labelOitava = oitavaOffset === 0
+                            ? 'Oitava Original'
+                            : oitavaOffset > 0
+                              ? `+${oitavaOffset / 12} Oitava`
+                              : `${oitavaOffset / 12} Oitava`;
+
+                          const prefixoEstrela = perfeitosNativos > 0
+                            ? `⭐${perfeitosNativos > 1 ? `(${perfeitosNativos})` : ''} `
+                            : '';
+
+                          return (
+                            <option key={oitavaOffset} value={oitavaOffset}>
+                              {prefixoEstrela}{labelOitava}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    )}
+
+                    {/* Seletor dinâmico de Semitons (-6 a +6 válidos na oitava atual) */}
+                    {semitonsNaOitava.length > 1 && (
+                      <select
+                        value={semitomAtual}
+                        onChange={e => handleMudancaTransposicao(parte.id, oitavaAtual, parseInt(e.target.value, 10))}
+                        style={{ ...s.selectOitavaStyle, ...(isCoarse ? { minHeight: '36px', fontSize: '13px' } : {}) }}
+                        title="Transpor música em semitons"
+                      >
+                        {semitonsNaOitava.map(p => {
+                          const semi = p.semitom_offset ?? 0;
+                          const isNativa = p.perfeita && !p.ajustadaManualmente;
+                          const labelSemitom = semi === 0
+                            ? 'Tom Original'
+                            : semi > 0
+                              ? `+${semi} semitom${semi > 1 ? 's' : ''}`
+                              : `${semi} semitom${semi < -1 ? 's' : ''}`;
+
+                          return (
+                            <option key={semi} value={semi}>
+                              {isNativa ? '⭐ ' : ''}{labelSemitom}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
 
             <div style={s.volumeContainerStyle} onClick={e => e.stopPropagation()}>
@@ -1638,67 +1729,67 @@ export default function MontarTablatura() {
             "Partes Ativas" some daqui; vê-se as partes pelo botão de
             maximizar (que passa a ficar ao lado do nome da parte na direita). */}
         {!isStacked && (
-        <div style={{
-          display: 'flex', flexDirection: 'column', gap: '20px', minWidth: 0,
-          flex: 1,
-          position: 'sticky', top: '110px',
-          height: 'calc(100vh - 140px)'
-        }}>
+          <div style={{
+            display: 'flex', flexDirection: 'column', gap: '20px', minWidth: 0,
+            flex: 1,
+            position: 'sticky', top: '110px',
+            height: 'calc(100vh - 140px)'
+          }}>
 
-          {/* Partes Ativas ocupa a coluna esquerda inteira. As
+            {/* Partes Ativas ocupa a coluna esquerda inteira. As
               "Configurações da Gaita" viraram o popup modalConfigAberto,
               reabível pela engrenagem ao lado de "Resetar Volumes". */}
-          {partesAdicionadas.length > 0 && (
-            <div style={{ flex: isStacked ? 'none' : 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-              <div style={{ ...s.columnBox, padding: '22px', flex: isStacked ? 'none' : 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-                {/* Título agora DENTRO do retângulo, à esquerda; ações à direita. */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexShrink: 0, gap: '10px' }}>
-                  <h3 style={{ ...s.tituloSecaoConfig, margin: 0 }}>Partes Ativas</h3>
-                  <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
-                    <button
-                      type="button"
-                      style={s.btnResetVolumesStyle}
-                      onClick={() => resetarVolumes(partesAdicionadas.map(p => p.id))}
-                      title="Restaura o volume de todas as partes para o máximo"
-                    >
-                      ↺ Resetar Volumes
-                    </button>
-                    <button
-                      type="button"
-                      style={{ ...s.btnMaximizarStyle, ...(isCoarse ? { width: '36px', height: '36px' } : {}) }}
-                      onClick={() => setModalConfigAberto(true)}
-                      title="Configurações da gaita (tipo e tom)"
-                      aria-label="Configurações da gaita"
-                    >
-                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <circle cx="12" cy="12" r="3" />
-                        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-                      </svg>
-                    </button>
-                    <button
-                      type="button"
-                      style={{ ...s.btnMaximizarStyle, ...(isCoarse ? { width: '36px', height: '36px' } : {}) }}
-                      onClick={() => setPartesMaximizado(true)}
-                      title="Maximizar Partes Ativas"
-                      aria-label="Maximizar Partes Ativas"
-                    >
-                      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <polyline points="15 3 21 3 21 9" />
-                        <polyline points="9 21 3 21 3 15" />
-                        <line x1="21" y1="3" x2="14" y2="10" />
-                        <line x1="3" y1="21" x2="10" y2="14" />
-                      </svg>
-                    </button>
+            {partesAdicionadas.length > 0 && (
+              <div style={{ flex: isStacked ? 'none' : 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+                <div style={{ ...s.columnBox, padding: '22px', flex: isStacked ? 'none' : 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+                  {/* Título agora DENTRO do retângulo, à esquerda; ações à direita. */}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexShrink: 0, gap: '10px' }}>
+                    <h3 style={{ ...s.tituloSecaoConfig, margin: 0 }}>Partes Ativas</h3>
+                    <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        style={s.btnResetVolumesStyle}
+                        onClick={() => resetarVolumes(partesAdicionadas.map(p => p.id))}
+                        title="Restaura o volume de todas as partes para o máximo"
+                      >
+                        ↺ Resetar Volumes
+                      </button>
+                      <button
+                        type="button"
+                        style={{ ...s.btnMaximizarStyle, ...(isCoarse ? { width: '36px', height: '36px' } : {}) }}
+                        onClick={() => setModalConfigAberto(true)}
+                        title="Configurações da gaita (tipo e tom)"
+                        aria-label="Configurações da gaita"
+                      >
+                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <circle cx="12" cy="12" r="3" />
+                          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                        </svg>
+                      </button>
+                      <button
+                        type="button"
+                        style={{ ...s.btnMaximizarStyle, ...(isCoarse ? { width: '36px', height: '36px' } : {}) }}
+                        onClick={() => setPartesMaximizado(true)}
+                        title="Maximizar Partes Ativas"
+                        aria-label="Maximizar Partes Ativas"
+                      >
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <polyline points="15 3 21 3 21 9" />
+                          <polyline points="9 21 3 21 3 15" />
+                          <line x1="21" y1="3" x2="14" y2="10" />
+                          <line x1="3" y1="21" x2="10" y2="14" />
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', padding: '4px 20px 4px 4px', margin: '-4px -20px -4px -4px' }}>
+                    {renderListaPartes()}
                   </div>
                 </div>
-
-                <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', padding: '4px 20px 4px 4px', margin: '-4px -20px -4px -4px' }}>
-                  {renderListaPartes()}
-                </div>
               </div>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
         )}
 
         {/* COLUNA DIREITA (Sticky com Scroll Interno; empilha no fluxo normal

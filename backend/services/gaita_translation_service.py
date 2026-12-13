@@ -119,17 +119,31 @@ def processar_traducao_gaita(caminho_completo, parte_id, tom, tipo, overrides=No
     comandos_disponiveis = list(set(mapa_gaita.values()))
     notas_unicas = list(set(evento["nota_midi"] for evento in eventos_musicais))
 
-    # Range abrangente de oitavas (de -4 a +4 oitavas)
-    offsets_to_test = [-48, -36, -24, -12, 0, 12, 24, 36, 48]
+    min_nota = min(notas_unicas)
+    max_nota = max(notas_unicas)
+
+    # Limites de alcance (0 a 127 MIDI; se quiser restringir ao piano 88 teclas, use 21 e 108)
+    LIMITE_MIN = 0
+    LIMITE_MAX = 127
+
+    oitavas_possiveis = [-48, -36, -24, -12, 0, 12, 24, 36, 48]
+    semitons_possiveis = list(range(-6, 7))  # -6 a +6 semitons
+
+    # Se vier confirmação do modal, avalia apenas o deslocamento total específico pedido
     if target_offset is not None:
-        offsets_to_test = [target_offset] # Se for confirmação do modal, avalia apenas a oitava pedida
+        combinacoes = [(target_offset, 0)]
+    else:
+        combinacoes = []
+        for oit in oitavas_possiveis:
+            for semi in semitons_possiveis:
+                total = oit + semi
+                if min_nota + total >= LIMITE_MIN and max_nota + total <= LIMITE_MAX:
+                    combinacoes.append((oit, semi))
 
     posicoes = []
 
-    for offset in offsets_to_test:
-        # Verifica se o deslocamento joga a música para fora do alcance técnico do MIDI (0 a 127)
-        if min(notas_unicas) + offset < 0 or max(notas_unicas) + offset > 127:
-            continue
+    for oit_offset, semi_offset in combinacoes:
+        offset = oit_offset + semi_offset
 
         faltantes = []
         for nota in notas_unicas:
@@ -151,6 +165,8 @@ def processar_traducao_gaita(caminho_completo, parte_id, tom, tipo, overrides=No
                 })
             posicoes.append({
                 "offset": offset,
+                "oitava_offset": oit_offset,
+                "semitom_offset": semi_offset,
                 "perfeita": True,
                 "tablatura": comandos
             })
@@ -175,10 +191,11 @@ def processar_traducao_gaita(caminho_completo, parte_id, tom, tipo, overrides=No
 
             posicoes.append({
                 "offset": offset,
+                "oitava_offset": oit_offset,
+                "semitom_offset": semi_offset,
                 "perfeita": False,
                 "detalhes": detalhes_faltantes,
                 "comandos_disponiveis": sorted(comandos_disponiveis, key=lambda x: (len(x), x))
             })
 
-    # O retorno agora é SEMPRE uma lista estruturada de todas as opções de oitavas
     return posicoes
