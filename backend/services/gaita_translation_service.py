@@ -160,13 +160,13 @@ def processar_traducao_gaita(caminho_completo, parte_id, tom, tipo, overrides=No
                 nota_alvo = nota + offset
 
                 if mapa_gaita:
-                    # A nova lógica prioriza a mesma nota (modulo 12) em outra oitava.
-                    # O multiplicador 1000 garante que a diferença de semitom pese muito mais
-                    # do que a distância de oitavas na hora da escolha.
-                    nota_mais_proxima = min(
-                        mapa_gaita.keys(),
-                        key=lambda k: (min(abs((k % 12) - (nota_alvo % 12)), 12 - abs((k % 12) - (nota_alvo % 12))) * 1000) + abs(k - nota_alvo)
-                    )
+                    def _distancia_nota(k):
+                        diff_semitons = abs(k - nota_alvo)
+                        diff_classe = abs((k % 12) - (nota_alvo % 12))
+                        dist_classe = min(diff_classe, 12 - diff_classe)
+                        return (diff_semitons, dist_classe, k)
+
+                    nota_mais_proxima = min(mapa_gaita.keys(), key=_distancia_nota)
                 else:
                     nota_mais_proxima = 0
 
