@@ -1,18 +1,28 @@
 import logging
+import os
+import json
+from typing import Optional, Dict
 
 from fastapi import APIRouter, HTTPException, BackgroundTasks
 from fastapi.responses import FileResponse
-from core.temp_storage import registrar_acesso, remover_arquivo_temporario
-from pydantic import BaseModel
-from typing import Optional, Dict
-import os
+from pydantic import BaseModel, Field
 
+from core.temp_storage import (
+    registrar_acesso,
+    remover_arquivo_temporario,
+    arquivo_em_uso,
+)
 from core.errors import ErroDeNegocio
 from core.paths import resolver_caminho_seguro
 from services import midi_file_service, gaita_translation_service
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
+
+class ArquivoProtegidoResponse(FileResponse):
+    async def __call__(self, scope, receive, send):
+        with arquivo_em_uso(self.path):
+            await super().__call__(scope, receive, send)
 
 MENSAGEM_ERRO_INESPERADO = "Erro interno ao processar a solicitação."
 
@@ -28,42 +38,12 @@ async def get_partes(caminho_completo: str):
         logger.exception("Erro inesperado em GET /midi/partes/%s", caminho_completo)
         raise HTTPException(status_code=500, detail=MENSAGEM_ERRO_INESPERADO)
 
-
-@router.get("/midi/exportar/{caminho_completo:path}/{parte_id}")
-async def exportar_midi(
-    caminho_completo: str,
-    background_tasks: BackgroundTasks,
-    parte_id: str,
-    tom: str = "C",        # parâmetros obrigatórios para gaita
-    tipo: str = "diatonica",
-    overrides: str = ""    # JSON string opcional
-):
-    try:
-        overrides_dict = {}
-        if overrides:
-            import json
-            overrides_dict = json.loads(overrides)
-
-        caminho_arquivo = midi_file_service.exportar_tablatura_para_midi(
-            caminho_completo, parte_id, tom, tipo, overrides_dict
-        )
-        background_tasks.add_task(remover_arquivo_temporario, caminho_arquivo)
-        return FileResponse(
-            caminho_arquivo,
-            media_type="audio/midi",
-            filename=os.path.basename(caminho_arquivo)
-        )
-    except (ValueError, ErroDeNegocio) as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception:
-        logger.exception("Erro inesperado em GET /midi/exportar/%s/%s", caminho_completo, parte_id)
-        raise HTTPException(status_code=500, detail=MENSAGEM_ERRO_INESPERADO)
-
 @router.get("/midi/play/{caminho_completo:path}")
+
 async def tocar_midi(
     caminho_completo: str,
-    partes: Optional[str] = "",
-    background_tasks: BackgroundTasks = None
+    background_tasks: BackgroundTasks,
+    partes: Optional[str] = ""
 ):
     try:
         lista_partes = partes.split(",") if partes else []
@@ -72,11 +52,10 @@ async def tocar_midi(
             caminho = resolver_caminho_seguro(caminho_completo)
             registrar_acesso(caminho)
 
-            background_tasks.add_task(remover_arquivo_temporario, caminho_saida)
-
-            return FileResponse(
-                caminho_saida,
-                media_type="audio/midi"
+            return ArquivoProtegidoResponse(
+                caminho,
+                media_type="audio/midi",
+                filename=os.path.basename(caminho)
             )
 
         caminho_saida = midi_file_service.exportar_filtro_midi(
@@ -84,26 +63,40 @@ async def tocar_midi(
             lista_partes
         )
 
+        background_tasks.add_task(
+            remover_arquivo_temporario,
+            caminho_saida
+        )
+
         return FileResponse(
             caminho_saida,
-            media_type="audio/midi"
+            media_type="audio/midi",
+            filename=os.path.basename(caminho_saida)
         )
 
     except (ValueError, ErroDeNegocio) as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception:
-        logger.exception("Erro inesperado em GET /midi/play/%s", caminho_completo)
-        raise HTTPException(status_code=500, detail=MENSAGEM_ERRO_INESPERADO)
-
+        logger.exception(
+            "Erro inesperado em GET /midi/play/%s",
+            caminho_completo
+        )
+        raise HTTPException(
+            status_code=500,
+            detail=MENSAGEM_ERRO_INESPERADO
+        )
 
 class TraducaoRequest(BaseModel):
-    musica_id: int
-    caminho_completo: str
-    parte_id: str
-    tom_gaita: str
-    tipo_gaita: str
-    overrides: Optional[Dict[str, str]] = None
-
+    musica_id: int = Field(gt=0)
+    caminho_completo: str = Field(min_length=1, max_length=512)
+    parte_id: str = Field(
+        min_length=1,
+        max_length=32,
+        pattern=r"^(track|channel)_[0-9]+$"
+    )
+    tom_gaita: str = Field(min_length=1, max_length=10)
+    tipo_gaita: str = Field(min_length=1, max_length=50)
+    overrides: Optional[Dict[str, str]] = Field(default=None, max_length=100)
 
 @router.post("/midi/traduzir")
 async def traduzir_tablatura(req: TraducaoRequest):

@@ -5,7 +5,7 @@ import mido
 from core.errors import ErroDeNegocio
 from core.paths import resolver_caminho_seguro
 from core.supabase_client import supabase_admin
-from core.temp_storage import registrar_acesso
+from core.temp_storage import arquivo_em_uso
 
 # ==========================================================
 # FUNÇÕES AUXILIARES DE TEMPO (usadas apenas pela tradução)
@@ -59,8 +59,9 @@ def processar_traducao_gaita(caminho_completo, parte_id, tom, tipo, overrides=No
         target_offset = int(overrides.pop("__target_offset__"))
 
     caminho_local = resolver_caminho_seguro(caminho_completo)
-    registrar_acesso(caminho_local)
-    mid = mido.MidiFile(caminho_local, clip=True)
+
+    with arquivo_em_uso(caminho_local) as caminho_seguro:
+        mid = mido.MidiFile(caminho_seguro, clip=True)
     tpb = mid.ticks_per_beat
     tempo_map = _build_tempo_map(mid)
 

@@ -1,10 +1,58 @@
+import asyncio
+import logging
 import os
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from routes import midi_routes, auth_routes, gaita_layout_routes, busca_routes, musica_routes, tablatura_routes
 
-app = FastAPI()
+from core.temp_storage import limpar_arquivos_temporarios
+from routes import (
+    midi_routes,
+    auth_routes,
+    gaita_layout_routes,
+    busca_routes,
+    musica_routes,
+    tablatura_routes,
+)
+
+logger = logging.getLogger(__name__)
+
+async def limpeza_periodica():
+    while True:
+        try:
+            removidos = await asyncio.to_thread(
+                limpar_arquivos_temporarios
+            )
+
+            if removidos:
+                logger.info(
+                    "Limpeza periódica concluída: %s arquivo(s).",
+                    removidos,
+                )
+
+        except Exception:
+            logger.exception(
+                "Erro durante a limpeza periódica dos arquivos MIDI."
+            )
+
+        await asyncio.sleep(60 * 60)
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    tarefa_limpeza = asyncio.create_task(limpeza_periodica())
+
+    try:
+        yield
+    finally:
+        tarefa_limpeza.cancel()
+
+        try:
+            await tarefa_limpeza
+        except asyncio.CancelledError:
+            pass
+
+app = FastAPI(lifespan=lifespan)
 
 # --- CONFIGURAÇÃO DO CORS ---
 # Origens liberadas: localhost:5173 (Vite dev) + as que estiverem em
