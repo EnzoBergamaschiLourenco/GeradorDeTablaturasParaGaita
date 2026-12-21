@@ -1,8 +1,19 @@
 import logging
 import os
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException
-from pydantic import BaseModel
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+)
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, Field
+
+from fastapi import File, UploadFile
+
+from core.security import create_access_token, decode_access_token
+from services import auth_service
 
 from core.errors import ErroDeNegocio
 from services import email_service, password_reset_service
@@ -13,13 +24,57 @@ logger = logging.getLogger(__name__)
 MENSAGEM_ERRO_INESPERADO = "Erro interno ao processar a solicitação."
 
 
+bearer_scheme = HTTPBearer(auto_error=False)
+
+
+class RegistrarRequest(BaseModel):
+    nome: str = Field(min_length=1, max_length=100)
+    email: str = Field(min_length=3, max_length=254)
+    senha: str = Field(min_length=8, max_length=128)
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    senha: str = Field(min_length=1, max_length=128)
+
+
+def obter_usuario_autenticado(
+    credenciais: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+):
+    """Valida o JWT e recupera o usuário correspondente."""
+    if not credenciais:
+        raise HTTPException(
+            status_code=401,
+            detail="Autenticação necessária.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    try:
+        usuario_id = decode_access_token(credenciais.credentials)
+    except ValueError:
+        raise HTTPException(
+            status_code=401,
+            detail="Token inválido ou expirado.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    usuario = auth_service.buscar_usuario_por_id(usuario_id)
+
+    if not usuario:
+        raise HTTPException(
+            status_code=401,
+            detail="Usuário não encontrado.",
+        )
+
+    return usuario
+
 class EsqueciSenhaRequest(BaseModel):
-    email: str
+    email: str = Field(min_length=3, max_length=254)
 
 
 class RedefinirSenhaRequest(BaseModel):
-    token: str
-    senha_hash: str  # SHA-256 hex, calculado no frontend (hashPassword)
+    token: str = Field(min_length=1, max_length=512)
+    senha: str = Field(min_length=8, max_length=128)
 
 
 def _enviar_email_seguro(destino: str, link: str) -> None:
@@ -52,7 +107,7 @@ async def esqueci_senha(req: EsqueciSenhaRequest, background: BackgroundTasks):
 @router.post("/redefinir-senha")
 async def redefinir_senha(req: RedefinirSenhaRequest):
     try:
-        password_reset_service.redefinir(req.token, req.senha_hash)
+        password_reset_service.redefinir(req.token, req.senha)
     except ErroDeNegocio as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception:
@@ -60,3 +115,191 @@ async def redefinir_senha(req: RedefinirSenhaRequest):
         raise HTTPException(status_code=500, detail=MENSAGEM_ERRO_INESPERADO)
 
     return {"ok": True}
+
+
+@router.post("/registrar")
+async def registrar(req: RegistrarRequest):
+    try:
+        usuario = auth_service.registrar_usuario(
+            nome=req.nome,
+            email=req.email,
+            senha=req.senha,
+        )
+
+        token = create_access_token(usuario["id"])
+
+        return {
+            "access_token": token,
+            "token_type": "bearer",
+            "usuario": usuario,
+        }
+
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    except Exception as e:
+        if "duplicate key" in str(e).lower() or "23505" in str(e):
+            raise HTTPException(
+                status_code=409,
+                detail="Este e-mail já está cadastrado.",
+            )
+
+        logger.exception("Erro inesperado em POST /auth/registrar")
+        raise HTTPException(
+            status_code=500,
+            detail=MENSAGEM_ERRO_INESPERADO,
+        )
+
+
+@router.post("/login")
+async def login(req: LoginRequest):
+    try:
+        usuario = auth_service.autenticar_usuario(
+            email=req.email,
+            senha=req.senha,
+        )
+
+        if not usuario:
+            raise HTTPException(
+                status_code=401,
+                detail="E-mail ou senha incorretos.",
+            )
+
+        token = create_access_token(usuario["id"])
+
+        return {
+            "access_token": token,
+            "token_type": "bearer",
+            "usuario": usuario,
+        }
+
+    except HTTPException:
+        raise
+    
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    except Exception:
+        logger.exception("Erro inesperado em POST /auth/login")
+        raise HTTPException(
+            status_code=500,
+            detail=MENSAGEM_ERRO_INESPERADO,
+        )
+
+
+@router.get("/me")
+async def meu_usuario(
+    usuario: dict = Depends(obter_usuario_autenticado),
+):
+    return {"usuario": usuario}
+
+
+class AtualizarPerfilRequest(BaseModel):
+    nome: str = Field(min_length=1, max_length=100)
+
+
+@router.put("/perfil")
+async def atualizar_meu_perfil(
+    req: AtualizarPerfilRequest,
+    usuario: dict = Depends(obter_usuario_autenticado),
+):
+    try:
+        usuario_atualizado = auth_service.atualizar_perfil(
+            usuario_id=usuario["id"],
+            nome=req.nome,
+        )
+
+        return {"usuario": usuario_atualizado}
+
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    except Exception:
+        logger.exception("Erro inesperado em PUT /auth/perfil")
+        raise HTTPException(
+            status_code=500,
+            detail=MENSAGEM_ERRO_INESPERADO,
+        )
+
+class AlterarSenhaRequest(BaseModel):
+    senha_atual: str = Field(min_length=1, max_length=128)
+    senha_nova: str = Field(min_length=8, max_length=128)
+
+class ExcluirContaRequest(BaseModel):
+    senha: str = Field(min_length=1, max_length=128)
+
+
+@router.post("/trocar-senha")
+async def trocar_senha(
+    req: AlterarSenhaRequest,
+    usuario: dict = Depends(obter_usuario_autenticado),
+):
+    try:
+        if not req.senha_nova:
+            raise ValueError("A nova senha não pode ser vazia.")
+
+        auth_service.alterar_senha(
+            usuario_id=usuario["id"],
+            senha_atual=req.senha_atual,
+            senha_nova=req.senha_nova,
+        )
+
+        return {"ok": True}
+
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    except Exception:
+        logger.exception("Erro inesperado em POST /auth/trocar-senha")
+        raise HTTPException(status_code=500, detail=MENSAGEM_ERRO_INESPERADO)
+
+
+@router.post("/excluir-conta")
+async def excluir_conta(
+    req: ExcluirContaRequest,
+    usuario: dict = Depends(obter_usuario_autenticado),
+):
+    try:
+        auth_service.excluir_usuario(
+            usuario_id=usuario["id"],
+            senha=req.senha,
+        )
+
+        return {"ok": True}
+
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    except Exception:
+        logger.exception("Erro inesperado em POST /auth/excluir-conta")
+        raise HTTPException(status_code=500, detail=MENSAGEM_ERRO_INESPERADO)
+
+
+@router.post("/avatar")
+
+
+@router.post("/avatar")
+async def enviar_avatar(
+    arquivo: UploadFile = File(...),
+    usuario: dict = Depends(obter_usuario_autenticado),
+):
+    try:
+        foto_perfil = auth_service.upload_avatar(
+            usuario_id=usuario["id"],
+            arquivo=arquivo,
+        )
+
+        return {"foto_perfil": foto_perfil}
+
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    except Exception:
+        logger.exception("Erro inesperado em POST /auth/avatar")
+        raise HTTPException(
+            status_code=500,
+            detail=MENSAGEM_ERRO_INESPERADO,
+        )
+
+    finally:
+        await arquivo.close()

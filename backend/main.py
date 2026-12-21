@@ -2,7 +2,7 @@ import os
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from routes import midi_routes, auth_routes # Importe suas rotas aqui
+from routes import midi_routes, auth_routes, gaita_layout_routes, busca_routes, musica_routes, tablatura_routes
 
 app = FastAPI()
 
@@ -20,5 +20,9 @@ app.add_middleware(
     allow_headers=["*"], # Permite todos os headers
 )
 
+app.include_router(busca_routes.router)
 app.include_router(midi_routes.router)
 app.include_router(auth_routes.router)
+app.include_router(gaita_layout_routes.router)
+app.include_router(musica_routes.router)
+app.include_router(tablatura_routes.router)

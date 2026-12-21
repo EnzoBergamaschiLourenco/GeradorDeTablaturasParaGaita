@@ -12,8 +12,7 @@ import {
   criarMusica,
   buscarArquivosMidiPorMusica,
   buscarAvaliacoesMidi,
-  uploadArquivoMidi,
-  registrarArquivoMidi
+  uploadArquivoMidi
 } from '../services/musicaService';
 import { listarMusicasParaBusca, invalidarCacheMusicasBusca } from '../services/buscaService';
 import { normalizar, pontuar } from '../utils/busca';
@@ -235,26 +234,14 @@ export default function CriarTabs() {
         setMusicaId(currentMusicaId);
       }
 
-      const nomeSeguro = file.name
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '') // remove acentos
-        .replace(/[^\w\s.-]/g, '')       // remove caracteres problemáticos
-        .replace(/\s+/g, '_');            // espaços -> _
-
-      const fileName = `${Date.now()}_${nomeSeguro}`;
-      const filePath = `${currentMusicaId}/${fileName}`;
-      const { error: uploadError, data } = await uploadArquivoMidi({ filePath, file });
+      const { data: novoMidi, error: uploadError } = await uploadArquivoMidi({
+        musicaId: currentMusicaId,
+        file
+      });
 
       if (uploadError) throw uploadError;
 
-      const { data: novoMidi, error: insertError } = await registrarArquivoMidi({
-        arquivoMidi: file.name,
-        musicaId: currentMusicaId,
-        path: data.path
-      });
-      if (insertError) throw insertError;
-
-      buscarMidis(currentMusicaId);
+      await buscarMidis(currentMusicaId);
       setMidiSelecionado(novoMidi);
 
     } catch (error) {

@@ -1,7 +1,8 @@
 import logging
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, BackgroundTasks
 from fastapi.responses import FileResponse
+from core.temp_storage import registrar_acesso, remover_arquivo_temporario
 from pydantic import BaseModel
 from typing import Optional, Dict
 import os
@@ -31,6 +32,7 @@ async def get_partes(caminho_completo: str):
 @router.get("/midi/exportar/{caminho_completo:path}/{parte_id}")
 async def exportar_midi(
     caminho_completo: str,
+    background_tasks: BackgroundTasks,
     parte_id: str,
     tom: str = "C",        # parâmetros obrigatórios para gaita
     tipo: str = "diatonica",
@@ -45,6 +47,7 @@ async def exportar_midi(
         caminho_arquivo = midi_file_service.exportar_tablatura_para_midi(
             caminho_completo, parte_id, tom, tipo, overrides_dict
         )
+        background_tasks.add_task(remover_arquivo_temporario, caminho_arquivo)
         return FileResponse(
             caminho_arquivo,
             media_type="audio/midi",
@@ -59,16 +62,20 @@ async def exportar_midi(
 @router.get("/midi/play/{caminho_completo:path}")
 async def tocar_midi(
     caminho_completo: str,
-    partes: Optional[str] = ""
+    partes: Optional[str] = "",
+    background_tasks: BackgroundTasks = None
 ):
     try:
         lista_partes = partes.split(",") if partes else []
 
         if not lista_partes:
             caminho = resolver_caminho_seguro(caminho_completo)
+            registrar_acesso(caminho)
+
+            background_tasks.add_task(remover_arquivo_temporario, caminho_saida)
 
             return FileResponse(
-                caminho,
+                caminho_saida,
                 media_type="audio/midi"
             )
 

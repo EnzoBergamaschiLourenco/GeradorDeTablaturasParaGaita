@@ -5,6 +5,8 @@ import mido
 from core.errors import ErroDeNegocio
 from core.paths import ARQUIVOS_PATH, _garantir_dentro_da_raiz, resolver_caminho_seguro
 from core.supabase_client import supabase
+from core.temp_storage import registrar_acesso
+import tempfile
 
 # ==========================================================
 # LISTAGEM DE PARTES (tracks para tipo 1, canais para tipo 0)
@@ -20,6 +22,8 @@ def baixar_e_extrair_partes(caminho_completo: str):
         except Exception as e:
             raise ErroDeNegocio(f"Erro ao baixar '{caminho_completo}' do Supabase: {str(e)}")
 
+    registrar_acesso(caminho_local)
+    registrar_acesso(caminho_local)
     mid = mido.MidiFile(caminho_local, clip=True)
     partes = []
 
@@ -133,15 +137,17 @@ def construir_midi_canal(eventos_notas, eventos_config, tpb, tempo_map, nome_sai
 def exportar_filtro_midi(caminho_completo: str, partes_ids: list):
     caminho_origem = resolver_caminho_seguro(caminho_completo)
     pasta_base = os.path.dirname(caminho_origem)
-    nome_saida = f"temp_{'_'.join(partes_ids)}_{os.path.basename(caminho_completo)}"
-    # partes_ids também é entrada externa (query param 'partes'); valida que o
-    # nome de saída gerado a partir dela não escapa de ARQUIVOS_PATH.
-    caminho_saida = _garantir_dentro_da_raiz(os.path.join(pasta_base, nome_saida))
 
-    if os.path.exists(caminho_saida):
-        os.remove(caminho_saida)
-
+    registrar_acesso(caminho_origem)
     mid_original = mido.MidiFile(caminho_origem, clip=True)
+
+    # Cria um nome exclusivo para cada arquivo derivado.
+    fd, caminho_saida = tempfile.mkstemp(
+        prefix="temp_",
+        suffix=".mid",
+        dir=pasta_base
+    )
+    os.close(fd)
 
     canais = {int(p.split('_')[1]) for p in partes_ids if p.startswith('channel_')}
     tracks = {int(p.split('_')[1]) for p in partes_ids if p.startswith('track_')}

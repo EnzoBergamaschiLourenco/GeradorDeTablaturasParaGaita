@@ -4,7 +4,8 @@ import mido
 
 from core.errors import ErroDeNegocio
 from core.paths import resolver_caminho_seguro
-from core.supabase_client import supabase
+from core.supabase_client import supabase_admin
+from core.temp_storage import registrar_acesso
 
 # ==========================================================
 # FUNÇÕES AUXILIARES DE TEMPO (usadas apenas pela tradução)
@@ -58,6 +59,7 @@ def processar_traducao_gaita(caminho_completo, parte_id, tom, tipo, overrides=No
         target_offset = int(overrides.pop("__target_offset__"))
 
     caminho_local = resolver_caminho_seguro(caminho_completo)
+    registrar_acesso(caminho_local)
     mid = mido.MidiFile(caminho_local, clip=True)
     tpb = mid.ticks_per_beat
     tempo_map = _build_tempo_map(mid)
@@ -106,12 +108,12 @@ def processar_traducao_gaita(caminho_completo, parte_id, tom, tipo, overrides=No
     if not eventos_musicais:
         return []
 
-    layout_response = supabase.table("layouts_gaita").select("id").eq("tom", tom).eq("tipo", tipo).execute()
+    layout_response = supabase_admin.table("layouts_gaita").select("id").eq("tom", tom).eq("tipo", tipo).execute()
     if not layout_response.data:
         raise ErroDeNegocio(f"Layout de gaita ({tom} {tipo}) não encontrado no banco de dados.")
 
     layout_id = layout_response.data[0]["id"]
-    mapeamento_response = supabase.table("mapeamento_notas").select("nota_musical, comando_gaita").eq("layout_id", layout_id).execute()
+    mapeamento_response = supabase_admin.table("mapeamento_notas").select("nota_musical, comando_gaita").eq("layout_id", layout_id).execute()
     if not mapeamento_response.data:
         raise ErroDeNegocio(f"Nenhum mapeamento de notas cadastrado para o layout ({tom} {tipo}).")
 

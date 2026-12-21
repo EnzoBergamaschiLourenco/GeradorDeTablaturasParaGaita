@@ -401,7 +401,7 @@ export default function Menu() {
       });
 
       if (error) {
-        console.error('Erro ao buscar no Supabase:', error);
+        console.error('Erro ao buscar tablaturas na API:', error);
         setResultados([]);
       } else if (data) {
         const formatados = data.map((item) => {

@@ -1,23 +1,47 @@
-import { supabase } from '../supabaseClient';
 
-// Tons cadastrados em layouts_gaita, opcionalmente filtrados por tipo.
-// Usado por Menu.jsx (filtro de busca) e MontarTablatura.jsx (seleção de
-// tom) — antes cada um reimplementava esta mesma query.
+import { requisicaoApi } from './apiService';
+
 export async function buscarTonsPorTipo(tipo) {
-  let query = supabase.from('layouts_gaita').select('tom');
+  try {
+    const params = new URLSearchParams();
 
-  if (tipo) {
-    query = query.eq('tipo', tipo);
+    if (tipo) {
+      params.set('tipo', tipo);
+    }
+
+    const query = params.toString();
+    const resposta = await requisicaoApi(
+      `/layouts-gaita/tons${query ? `?${query}` : ''}`
+    );
+
+    return {
+      data: resposta.tons,
+      error: null
+    };
+  } catch (error) {
+    return {
+      data: null,
+      error
+    };
   }
-
-  return query;
 }
 
 export async function buscarLayoutPorTomETipo({ tom, tipo }) {
-  return supabase
-    .from('layouts_gaita')
-    .select('id')
-    .eq('tipo', tipo)
-    .eq('tom', tom)
-    .single();
+  try {
+    const params = new URLSearchParams({ tom, tipo });
+
+    const resposta = await requisicaoApi(
+      `/layouts-gaita/por-tom?${params.toString()}`
+    );
+
+    return {
+      data: resposta.layout,
+      error: null
+    };
+  } catch (error) {
+    return {
+      data: null,
+      error
+    };
+  }
 }

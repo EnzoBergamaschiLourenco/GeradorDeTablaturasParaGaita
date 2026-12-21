@@ -1,55 +1,104 @@
-import { supabase } from '../supabaseClient';
 
-// Hidrata as músicas escolhidas pelo autocomplete (que ranqueia no cliente
-// sobre a lista leve de buscaService) com os campos completos, inclusive a
-// letra. Query por chave primária — barata mesmo com catálogo grande.
+import { requisicaoApi } from './apiService';
+
+function resultadoErro(error) {
+  return { data: null, error };
+}
+
 export async function buscarMusicasPorIds(ids) {
-  if (!Array.isArray(ids) || ids.length === 0) return { data: [], error: null };
-  return supabase
-    .from('musicas')
-    .select('id, nome, autor, letra')
-    .in('id', ids);
+  if (!Array.isArray(ids) || ids.length === 0) {
+    return { data: [], error: null };
+  }
+
+  try {
+    const params = new URLSearchParams();
+    ids.forEach((id) => params.append('ids', id));
+
+    const resposta = await requisicaoApi(
+      `/musicas/por-ids?${params.toString()}`
+    );
+
+    return { data: resposta.musicas, error: null };
+  } catch (error) {
+    return resultadoErro(error);
+  }
 }
 
 export async function buscarMusicaExata({ nome, autor }) {
-  return supabase
-    .from('musicas')
-    .select('id, letra')
-    .eq('nome', nome)
-    .eq('autor', autor)
-    .maybeSingle();
+  try {
+    const params = new URLSearchParams({ nome, autor });
+
+    const resposta = await requisicaoApi(
+      `/musicas/exata?${params.toString()}`
+    );
+
+    return { data: resposta.musica, error: null };
+  } catch (error) {
+    return resultadoErro(error);
+  }
 }
 
 export async function criarMusica({ nome, autor, letra }) {
-  return supabase
-    .from('musicas')
-    .insert([{ nome, autor, letra }])
-    .select('id')
-    .single();
+  try {
+    const resposta = await requisicaoApi('/musicas', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nome, autor, letra })
+    });
+
+    return {
+      data: { id: resposta.musica.id },
+      error: null
+    };
+  } catch (error) {
+    return resultadoErro(error);
+  }
 }
 
 export async function buscarArquivosMidiPorMusica(musicaId) {
-  return supabase
-    .from('arquivos_midi')
-    .select('id, arquivo_midi, path')
-    .eq('musica_id', musicaId);
+  try {
+    const resposta = await requisicaoApi(`/musicas/${musicaId}/midis`);
+
+    return { data: resposta.midis, error: null };
+  } catch (error) {
+    return resultadoErro(error);
+  }
 }
 
 export async function buscarAvaliacoesMidi(midiIds) {
-  return supabase
-    .from('avaliacoes_midi')
-    .select('midi_id, nota')
-    .in('midi_id', midiIds);
+  if (!Array.isArray(midiIds) || midiIds.length === 0) {
+    return { data: [], error: null };
+  }
+
+  try {
+    const params = new URLSearchParams();
+    midiIds.forEach((id) => params.append('ids', id));
+
+    const resposta = await requisicaoApi(
+      `/midis/avaliacoes?${params.toString()}`
+    );
+
+    return { data: resposta.avaliacoes, error: null };
+  } catch (error) {
+    return resultadoErro(error);
+  }
 }
 
-export async function uploadArquivoMidi({ filePath, file }) {
-  return supabase.storage.from('Arquivos MIDI').upload(filePath, file);
-}
+export async function uploadArquivoMidi({ musicaId, file }) {
+  try {
+    const formData = new FormData();
+    formData.append('arquivo', file);
 
-export async function registrarArquivoMidi({ arquivoMidi, musicaId, path }) {
-  return supabase
-    .from('arquivos_midi')
-    .insert([{ arquivo_midi: arquivoMidi, musica_id: musicaId, path }])
-    .select()
-    .single();
+    const resposta = await requisicaoApi(
+      `/musicas/${musicaId}/midis`,
+      {
+        method: 'POST',
+        body: formData
+      }
+    );
+
+    return { data: resposta.midi, error: null };
+  } catch (error) {
+    return resultadoErro(error);
+  }
 }

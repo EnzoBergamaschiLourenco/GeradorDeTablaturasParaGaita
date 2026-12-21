@@ -29,3 +29,4 @@ __pycache__
 midiarchives/*
 services/__pycache__
 routes/__pycache__/
+/venv

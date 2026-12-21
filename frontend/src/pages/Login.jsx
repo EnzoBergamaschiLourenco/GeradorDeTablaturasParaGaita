@@ -4,8 +4,13 @@ import TopBar, { TOPBAR_CLEARANCE } from '../components/TopBar';
 import { useAnimatedNavigate, fadeStyle } from '../hooks/useAnimatedNavigate';
 import { useIsCompactBar } from '../hooks/useMediaQuery';
 import { useCarregamentoMinimo, usePontinhos } from '../hooks/useCarregamento';
-import { registrarUsuario, buscarUsuarioPorCredenciais } from '../services/authService';
-import { pedirRedefinicaoSenha } from '../services/authApiService';
+import { uploadAvatarApi } from '../services/authApiService';
+import { requisicaoApi } from '../services/apiService';
+import {
+  pedirRedefinicaoSenha,
+  loginUsuario,
+  registrarUsuarioApi
+} from '../services/authApiService';
 import { useModal } from '../hooks/useModal';
 import { REGRAS_SENHA, requisitosNaoAtendidos, senhaAtendeRequisitos } from '../utils/senha';
 
@@ -117,14 +122,16 @@ export default function Login() {
   // quanto após um cadastro bem-sucedido (a conta acabou de ser criada com
   // dados já validados, não faz sentido mandar confirmar de novo na tela
   // de login).
-  const efetuarLogin = (usuario) => {
+  const efetuarLogin = (usuario, accessToken) => {
+    localStorage.setItem('access_token', accessToken);
+
     localStorage.setItem(
       'usuarioLogado',
       JSON.stringify({
         id: usuario.id,
         nome: usuario.nome,
         email: usuario.email,
-        foto_perfil: usuario.foto_perfil || usuario.foto
+        foto_perfil: usuario.foto_perfil || ''
       })
     );
 
@@ -171,31 +178,64 @@ export default function Login() {
     setLoading(true);
 
     try {
-      if (isRegistering) {
-        const { data, error } = await registrarUsuario({ nome, email, senha, fotoFile });
+      
+    if (isRegistering) {
+      const resultado = await registrarUsuarioApi({
+        nome,
+        email,
+        senha,
+        foto_perfil: ''
+      });
 
-        if (error) {
-          showAlert("Erro ao registrar: Email já cadastrado ou dados inválidos.", "Erro no cadastro", "error");
-        } else {
-          // Conta criada com dados válidos: loga direto, sem passar pela
-          // tela de login de novo pra confirmar as mesmas credenciais.
-          efetuarLogin(data);
-        }
-      } else {
-        const { data, error } = await buscarUsuarioPorCredenciais({ email, senha });
+      // O upload exige autenticação, então salvamos o JWT primeiro.
+      localStorage.setItem('access_token', resultado.access_token);
 
-        if (error || !data) {
-          showAlert("E-mail ou senha incorretos.", "Erro no login", "error");
-        } else {
-          efetuarLogin(data);
+      let usuario = resultado.usuario;
+
+      if (fotoFile) {
+        try {
+          const fotoUrl = await uploadAvatarApi(fotoFile);
+
+          const atualizacao = await requisicaoApi('/auth/perfil', {
+            method: 'PUT',
+            headers: {
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              nome: usuario.nome,
+              foto_perfil: fotoUrl
+            })
+          });
+
+          usuario = atualizacao.usuario;
+        } catch (error) {
+          console.error('Não foi possível enviar o avatar:', error);
+          showAlert(
+            'Sua conta foi criada, mas não foi possível enviar a foto de perfil.',
+            'Aviso',
+            'warning'
+          );
         }
+      }
+
+      efetuarLogin(usuario, resultado.access_token);
+    }
+ else {
+        const resultado = await loginUsuario({ email, senha });
+
+        efetuarLogin(resultado.usuario, resultado.access_token);
       }
     } catch (error) {
       console.error(error);
-      showAlert("Ocorreu um erro no processamento.", "Erro", "error");
-    }
 
-    setLoading(false);
+      showAlert(
+        error.message || 'Ocorreu um erro no processamento.',
+        isRegistering ? 'Erro no cadastro' : 'Erro no login',
+        'error'
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleRecoverPassword = async (e) => {

@@ -6,7 +6,6 @@ import { useAnimatedNavigate, fadeStyle } from '../hooks/useAnimatedNavigate';
 import { useIsCompactBar } from '../hooks/useMediaQuery';
 import { useCarregamentoMinimo, usePontinhos } from '../hooks/useCarregamento';
 import { useModal } from '../hooks/useModal';
-import { hashPassword } from '../services/authService';
 import { redefinirSenha } from '../services/authApiService';
 import { REGRAS_SENHA, requisitosNaoAtendidos, senhaAtendeRequisitos } from '../utils/senha';
 
@@ -81,8 +80,10 @@ export default function RedefinirSenha() {
 
     setLoading(true);
     try {
-      const senhaHash = await hashPassword(senhaNova);
-      await redefinirSenha({ token, senhaHash });
+      await redefinirSenha({
+        token,
+        senha: novaSenha
+      });
       setEstado('sucesso');
     } catch (err) {
       // 400 do backend => link inválido/expirado. Qualquer outra falha

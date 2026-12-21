@@ -1,14 +1,28 @@
+
 import os
 
 from dotenv import load_dotenv
 from supabase import create_client
 
 load_dotenv()
-supabase = create_client(os.getenv("SUPABASE_URL"), os.getenv("SUPABASE_KEY"))
 
-# Client com a chave service_role (ignora RLS). Usado só pelas rotas de conta
-# (routes/auth_routes.py): precisa dar UPDATE em `usuarios` e ler/gravar em
-# `password_resets` — esta última sem nenhuma policy, invisível para a chave
-# publishable do frontend. Mantenha SUPABASE_SECRET_KEY apenas no servidor.
-_secret_key = os.getenv("SUPABASE_SECRET_KEY") or os.getenv("SUPABASE_KEY")
-supabase_admin = create_client(os.getenv("SUPABASE_URL"), _secret_key)
+SUPABASE_URL = os.getenv("SUPABASE_URL")
+SUPABASE_KEY = os.getenv("SUPABASE_KEY")
+SUPABASE_SECRET_KEY = os.getenv("SUPABASE_SECRET_KEY")
+
+if not SUPABASE_URL:
+    raise RuntimeError("SUPABASE_URL não configurada.")
+
+if not SUPABASE_KEY:
+    raise RuntimeError("SUPABASE_KEY não configurada.")
+
+if not SUPABASE_SECRET_KEY:
+    raise RuntimeError("SUPABASE_SECRET_KEY não configurada.")
+
+# Cliente com chave pública: não deve ser usado para operações
+# que dependam de privilégios administrativos.
+supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
+
+# Cliente administrativo: acesso privilegiado, ignora RLS.
+# Deve ser utilizado exclusivamente no backend.
+supabase_admin = create_client(SUPABASE_URL, SUPABASE_SECRET_KEY)

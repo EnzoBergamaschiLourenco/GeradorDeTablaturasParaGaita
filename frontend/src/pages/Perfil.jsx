@@ -4,13 +4,8 @@ import CustomModal from '../components/CustomModal';
 import TopBar, { TOPBAR_CLEARANCE } from '../components/TopBar';
 import { useAnimatedNavigate, fadeStyle } from '../hooks/useAnimatedNavigate';
 import { useCarregamentoMinimo, usePontinhos } from '../hooks/useCarregamento';
-import {
-  hashPassword,
-  uploadAvatar,
-  buscarUsuarioPorCredenciais,
-  atualizarPerfil,
-  excluirConta
-} from '../services/authService';
+import { uploadAvatarApi } from '../services/authApiService';
+import { requisicaoApi } from '../services/apiService';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useModal } from '../hooks/useModal';
 import { REGRAS_SENHA, requisitosNaoAtendidos } from '../utils/senha';
@@ -100,42 +95,41 @@ export default function Perfil() {
   // =========================
   // A troca de senha saiu daqui e virou o popup próprio (handleTrocarSenha),
   // então editar nome/foto não pede mais a senha atual.
+
   const handleUpdate = async () => {
     setLoading(true);
 
     try {
-      let foto_perfil_atualizada = urlFoto || '';
+      let foto_perfil = urlFoto || '';
 
-      // se enviou nova imagem
-      if (fotoFile) {
-        const uploadedUrl = await uploadAvatar(fotoFile);
-        if (uploadedUrl) foto_perfil_atualizada = uploadedUrl;
-      }
+    if (fotoFile) {
+      foto_perfil = await uploadAvatarApi(fotoFile);
+    }
 
-      const updates = { nome, foto_perfil: foto_perfil_atualizada };
-
-      const { error } = await atualizarPerfil({ email: usuario.email, updates });
-
-      if (error) {
-        showAlert(error.message, "Erro", "error");
-      } else {
-        // Garante compatibilidade total salvando tanto em 'foto' quanto em 'foto_perfil'
-        const novoUsuario = {
-          ...usuario,
+      const resposta = await requisicaoApi('/auth/perfil', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
           nome,
-          foto: foto_perfil_atualizada,
-          foto_perfil: foto_perfil_atualizada
-        };
+          foto_perfil
+        })
+      });
 
-        setUsuario(novoUsuario);
+      setUsuario(resposta.usuario);
 
-        showAlert("Perfil atualizado!", "Sucesso", "success");
-        setIsEditing(false);
-        setFotoFile(null);
-      }
+      showAlert('Perfil atualizado!', 'Sucesso', 'success');
+      setIsEditing(false);
+      setFotoFile(null);
+
     } catch (error) {
       console.error(error);
-      showAlert("Ocorreu um erro ao atualizar o perfil.", "Erro", "error");
+      showAlert(
+        error.message || 'Ocorreu um erro ao atualizar o perfil.',
+        'Erro',
+        'error'
+      );
     } finally {
       setLoading(false);
     }
@@ -180,30 +174,27 @@ export default function Perfil() {
     setLoading(true);
 
     try {
-      const { data: userVerify } = await buscarUsuarioPorCredenciais({
-        email: usuario.email,
-        senha: senhaAtual
+      await requisicaoApi('/auth/trocar-senha', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          senha_atual: senhaAtual,
+          senha_nova: senhaNova
+        })
       });
 
-      if (!userVerify) {
-        showAlert("Senha atual incorreta.", "Erro", "error");
-        return;
-      }
+      showAlert("Senha alterada com sucesso!", "Sucesso", "success");
+      fecharTrocarSenha();
 
-      const { error } = await atualizarPerfil({
-        email: usuario.email,
-        updates: { senha: await hashPassword(senhaNova) }
-      });
-
-      if (error) {
-        showAlert(error.message, "Erro", "error");
-      } else {
-        showAlert("Senha alterada com sucesso!", "Sucesso", "success");
-        fecharTrocarSenha();
-      }
     } catch (error) {
       console.error(error);
-      showAlert("Ocorreu um erro ao trocar a senha.", "Erro", "error");
+      showAlert(
+        error.message || "Ocorreu um erro ao trocar a senha.",
+        "Erro",
+        "error"
+      );
     } finally {
       setLoading(false);
     }
@@ -234,23 +225,26 @@ export default function Perfil() {
     setLoading(true);
 
     try {
-      const { data: userVerify } = await buscarUsuarioPorCredenciais({
-        email: usuario.email,
-        senha: senhaConfirmacaoDelete
+      await requisicaoApi('/auth/excluir-conta', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          senha: senhaConfirmacaoDelete
+        })
       });
-
-      if (!userVerify) {
-        showAlert("Senha incorreta.", "Erro", "error");
-        return;
-      }
-
-      await excluirConta({ email: usuario.email });
 
       logout();
       navigateAnimated('/login', { expand: true });
+
     } catch (error) {
       console.error(error);
-      showAlert("Ocorreu um erro ao excluir a conta.", "Erro", "error");
+      showAlert(
+        error.message || "Ocorreu um erro ao excluir a conta.",
+        "Erro",
+        "error"
+      );
     } finally {
       setLoading(false);
     }

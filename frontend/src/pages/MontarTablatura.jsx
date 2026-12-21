@@ -3,7 +3,6 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import * as mm from '@magenta/music';
 import * as s from '../styles/MontarTablaturaStyles';
 import { useMidiPlayer, midiToNoteName } from '../hooks/useMidiPlayer';
-import { supabase } from '../supabaseClient';
 import CustomModal from '../components/CustomModal';
 import LoadingOverlay from '../components/LoadingOverlay';
 import TopBar from '../components/TopBar';
@@ -110,11 +109,6 @@ export default function MontarTablatura() {
   const [hoveredLinhaIndex, setHoveredLinhaIndex] = useState(null);
   const [editingLinhaIndex, setEditingLinhaIndex] = useState(null);
   const [editingText, setEditingText] = useState("");
-
-  const [user, setUser] = useState(null);
-  useEffect(() => {
-    supabase.auth.getUser().then(({ data: { user } }) => setUser(user));
-  }, []);
 
   const [textoTablatura, setTextoTablatura] = useState('');
 
@@ -283,7 +277,6 @@ export default function MontarTablatura() {
       const { data: tablaturaSalva, error: insertError } = await salvarNovaTablatura({
         tablatura: textoTablatura,
         data: dataAtual,
-        usuarioId: usuario.id,
         midiId: midiSelecionado?.id,
         musicaId: musicaId,
         gaitaId: layout.id
@@ -295,7 +288,6 @@ export default function MontarTablatura() {
       } else {
         if (midiSelecionado?.id) {
           const { error: ratingError } = await avaliarMidi({
-            usuarioId: usuario.id,
             midiId: midiSelecionado.id,
             nota: notaAvaliacao
           });

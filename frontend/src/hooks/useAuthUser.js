@@ -20,6 +20,7 @@ export function useAuthUser() {
 
   const logout = () => {
     localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem('access_token');
     setUsuarioState(null);
   };
 

@@ -255,7 +255,7 @@ Pleased the Lord
 
       // Checa se o usuário atual curtiu
       if (usuario) {
-        const { data } = await usuarioCurtiu({ tablaturaId: tabData.id, usuarioId: usuario.id });
+        const { data } = await usuarioCurtiu({ tablaturaId: tabData.id });
 
         setCurtido(Boolean(data));
       } else {
@@ -295,8 +295,8 @@ Pleased the Lord
 
     try {
       const { error } = iaCurtir
-        ? await adicionarCurtida({ usuarioId: usuario.id, tablaturaId: tabData.id })
-        : await removerCurtida({ usuarioId: usuario.id, tablaturaId: tabData.id });
+        ? await adicionarCurtida({ tablaturaId: tabData.id })
+        : await removerCurtida({ tablaturaId: tabData.id });
 
       if (error) throw error;
 

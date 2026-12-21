@@ -9,3 +9,6 @@ pydantic-settings
 mido
 supabase
 python-dotenv
+argon2-cffi
+python-multipart
+Pillow
