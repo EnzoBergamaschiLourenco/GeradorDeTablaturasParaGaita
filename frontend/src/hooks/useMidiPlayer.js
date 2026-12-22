@@ -552,7 +552,15 @@ export function useMidiPlayer() {
     }
     if (playerRef.current) {
       if (audioCtxRef.current?.state === "suspended") {
-        await audioCtxRef.current.resume();
+        setIsPreloading(true);
+        try {
+          await audioCtxRef.current.resume();
+        } catch (error) {
+          console.error("Não foi possível iniciar o áudio:", error);
+          return;
+        } finally {
+          setIsPreloading(false);
+        }
       }
       resumeAll();
       return;
