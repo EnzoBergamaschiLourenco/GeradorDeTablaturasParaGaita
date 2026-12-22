@@ -95,7 +95,7 @@ def buscar_usuario_por_email(email: str) -> dict | None:
 
     resposta = (
         supabase_admin.table("usuarios")
-        .select("id, nome, email, senha, foto_perfil")
+        .select("id, nome, email, senha, foto_perfil, token_version")
         .eq("email", email)
         .limit(1)
         .execute()
@@ -171,7 +171,9 @@ def autenticar_usuario(email: str, senha: str) -> dict | None:
             .execute()
         )
 
-    return _usuario_publico(usuario)
+    usuario_publico = _usuario_publico(usuario)
+    usuario_publico["token_version"] = int(usuario.get("token_version", 0))
+    return usuario_publico
 
 
 def registrar_usuario(
