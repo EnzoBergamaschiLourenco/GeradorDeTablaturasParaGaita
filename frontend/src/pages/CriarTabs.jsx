@@ -246,7 +246,11 @@ export default function CriarTabs() {
 
     } catch (error) {
       console.error("Erro no upload:", error);
-      showAlert("Erro ao processar o arquivo MIDI.", "Erro", "error");
+      showAlert(
+        error.message || "Erro ao processar o arquivo MIDI.",
+        "Erro",
+        "error"
+      );
     } finally {
       setUploadingMidi(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
