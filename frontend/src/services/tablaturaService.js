@@ -43,15 +43,17 @@ export async function buscarTablaturas({
     if (tipo) params.set('tipo', tipo);
 
     const query = params.toString();
-    return requisicaoApi(`/tablaturas${query ? `?${query}` : ''}`);
+    const resposta = await requisicaoApi(`/tablaturas${query ? `?${query}` : ''}`);
+    return Array.isArray(resposta.tablaturas) ? resposta.tablaturas : [];
   });
 }
 
 // Busca uma tablatura específica.
 export async function buscarTablaturaPorId(id) {
-  return executar(() =>
-    requisicaoApi(`/tablaturas/${id}`)
-  );
+  return executar(async () => {
+    const resposta = await requisicaoApi(`/tablaturas/${id}`);
+    return resposta.tablatura || null;
+  });
 }
 
 // Retorna a quantidade de curtidas.
@@ -137,6 +139,16 @@ export async function salvarNovaTablatura({
       })
     })
   );
+}
+
+// Busca a avaliação atual do usuário para um arquivo MIDI.
+export async function buscarMinhaAvaliacaoMidi(midiId) {
+  return executar(async () => {
+    const resposta = await requisicaoApi(
+      `/tablaturas/avaliacoes-midi/${midiId}/minha`
+    );
+    return resposta.avaliacao || null;
+  });
 }
 
 // Registra a avaliação vinculada ao usuário autenticado.
