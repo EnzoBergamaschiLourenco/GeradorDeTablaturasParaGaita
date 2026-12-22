@@ -24,7 +24,6 @@ def _obter_caminho_seguro(caminho: str) -> str:
     return _garantir_dentro_da_raiz(caminho)
 
 @contextmanager
-@contextmanager
 def arquivo_em_download(caminho: str):
     caminho_seguro = _obter_caminho_seguro(caminho)
     chave = os.path.normcase(os.path.realpath(caminho_seguro))

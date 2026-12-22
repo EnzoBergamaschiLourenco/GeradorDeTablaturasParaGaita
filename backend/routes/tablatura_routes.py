@@ -1,29 +1,34 @@
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+import logging
 
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from core.errors import ErroDeNegocio
 from routes.auth_routes import obter_usuario_autenticado
 from services import tablatura_service
 
 
+logger = logging.getLogger(__name__)
+
+MENSAGEM_ERRO_INESPERADO = "Erro interno ao processar a solicitação."
+
 router = APIRouter(prefix="/tablaturas", tags=["Tablaturas"])
 
-
 class CriarTablaturaRequest(BaseModel):
-    tablatura: str
-    data: str
-    midi_id: int | None = None
-    musica_id: int
-    gaita_id: int
+    tablatura: str = Field(min_length=1, max_length=100_000)
+    data: str = Field(min_length=1, max_length=40)
+    midi_id: int | None = Field(default=None, gt=0)
+    musica_id: int = Field(gt=0)
+    gaita_id: int = Field(gt=0)
 
 
 class AtualizarTablaturaRequest(BaseModel):
-    tablatura: str
+    tablatura: str = Field(min_length=1, max_length=100_000)
 
 
 class AvaliarMidiRequest(BaseModel):
-    nota: int
-
+    nota: int = Field(ge=1, le=5)
 
 @router.get("")
 def listar_tablaturas(
@@ -138,8 +143,19 @@ def criar_tablatura(
 
         return {"tablatura": tablatura}
 
-    except Exception as erro:
-        raise HTTPException(status_code=400, detail=str(erro))
+    except (ValueError, ErroDeNegocio) as erro:
+        raise HTTPException(
+            status_code=400,
+            detail=str(erro)
+        )
+
+    except Exception:
+        logger.exception("Erro inesperado em POST /tablaturas")
+
+        raise HTTPException(
+            status_code=500,
+            detail=MENSAGEM_ERRO_INESPERADO
+        )
 
 
 @router.post("/avaliacoes-midi/{midi_id}")

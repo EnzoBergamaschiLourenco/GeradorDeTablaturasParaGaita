@@ -274,10 +274,6 @@ async def excluir_conta(
         logger.exception("Erro inesperado em POST /auth/excluir-conta")
         raise HTTPException(status_code=500, detail=MENSAGEM_ERRO_INESPERADO)
 
-
-@router.post("/avatar")
-
-
 @router.post("/avatar")
 async def enviar_avatar(
     arquivo: UploadFile = File(...),

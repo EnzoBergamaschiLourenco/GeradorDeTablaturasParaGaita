@@ -126,3 +126,14 @@ def upload_arquivo_midi(musica_id: int, arquivo) -> dict:
         # Evita deixar um arquivo órfão no Storage se o registro falhar.
         supabase_admin.storage.from_("Arquivos MIDI").remove([caminho])
         raise
+
+def buscar_midi_por_path(caminho: str) -> dict | None:
+    resposta = (
+        supabase_admin.table("arquivos_midi")
+        .select("id, musica_id, path")
+        .eq("path", caminho)
+        .limit(1)
+        .execute()
+    )
+
+    return resposta.data[0] if resposta.data else None

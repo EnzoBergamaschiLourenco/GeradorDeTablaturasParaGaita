@@ -3,9 +3,11 @@ import os
 import json
 from typing import Optional, Dict
 
-from fastapi import APIRouter, HTTPException, BackgroundTasks
+from fastapi import APIRouter, HTTPException, BackgroundTasks, Depends
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
+from routes.auth_routes import obter_usuario_autenticado
+from services import musica_service
 
 from core.temp_storage import (
     registrar_acesso,
@@ -28,12 +30,24 @@ MENSAGEM_ERRO_INESPERADO = "Erro interno ao processar a solicitação."
 
 
 @router.get("/midi/partes/{caminho_completo:path}")
-async def get_partes(caminho_completo: str):
+async def get_partes(
+    caminho_completo: str,
+    usuario: dict = Depends(obter_usuario_autenticado)
+):
     try:
+        midi = musica_service.buscar_midi_por_path(caminho_completo)
+
+        if not midi:
+            raise HTTPException(
+                status_code=404,
+                detail="Arquivo MIDI não encontrado."
+            )
         partes = midi_file_service.baixar_e_extrair_partes(caminho_completo)
         return {"partes": partes}
     except (ValueError, ErroDeNegocio) as e:
         raise HTTPException(status_code=400, detail=str(e))
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Erro inesperado em GET /midi/partes/%s", caminho_completo)
         raise HTTPException(status_code=500, detail=MENSAGEM_ERRO_INESPERADO)
@@ -43,9 +57,17 @@ async def get_partes(caminho_completo: str):
 async def tocar_midi(
     caminho_completo: str,
     background_tasks: BackgroundTasks,
+    usuario: dict = Depends(obter_usuario_autenticado),
     partes: Optional[str] = ""
 ):
     try:
+        midi = musica_service.buscar_midi_por_path(caminho_completo)
+
+        if not midi:
+            raise HTTPException(
+                status_code=404,
+                detail="Arquivo MIDI não encontrado."
+            )
         lista_partes = partes.split(",") if partes else []
 
         if not lista_partes:
@@ -76,6 +98,8 @@ async def tocar_midi(
 
     except (ValueError, ErroDeNegocio) as e:
         raise HTTPException(status_code=400, detail=str(e))
+    except HTTPException:
+        raise
     except Exception:
         logger.exception(
             "Erro inesperado em GET /midi/play/%s",
@@ -99,8 +123,18 @@ class TraducaoRequest(BaseModel):
     overrides: Optional[Dict[str, str]] = Field(default=None, max_length=100)
 
 @router.post("/midi/traduzir")
-async def traduzir_tablatura(req: TraducaoRequest):
+async def traduzir_tablatura(
+    req: TraducaoRequest,
+    usuario: dict = Depends(obter_usuario_autenticado)
+):
     try:
+        midi = musica_service.buscar_midi_por_path(req.caminho_completo)
+
+        if not midi or midi["musica_id"] != req.musica_id:
+            raise HTTPException(
+                status_code=404,
+                detail="Arquivo MIDI não encontrado."
+            )
         resultado = gaita_translation_service.processar_traducao_gaita(
             caminho_completo=req.caminho_completo,
             parte_id=req.parte_id,
@@ -115,6 +149,8 @@ async def traduzir_tablatura(req: TraducaoRequest):
 
     except (ValueError, ErroDeNegocio) as e:
         raise HTTPException(status_code=400, detail=str(e))
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Erro inesperado em POST /midi/traduzir (parte_id=%s)", req.parte_id)
         raise HTTPException(status_code=500, detail=MENSAGEM_ERRO_INESPERADO)

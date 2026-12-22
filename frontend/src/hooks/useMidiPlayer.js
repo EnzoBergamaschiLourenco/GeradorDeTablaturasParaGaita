@@ -88,7 +88,27 @@ export function useMidiPlayer() {
 
     for (const parteId of partesIds) {
       const url = urlTocarParte(midiPath, parteId);
-      const seq = await mm.urlToNoteSequence(url);
+      const token = localStorage.getItem('access_token');
+      if (!token) {
+        throw new Error('Faça login para reproduzir arquivos MIDI.');
+      }
+      const resposta = await fetch(url, {
+        headers: {
+          Authorization: `Bearer ${token}`
+        }
+      });
+      if (!resposta.ok) {
+        throw new Error(
+          `Não foi possível carregar o MIDI (${resposta.status}).`
+        );
+      }
+      const blobUrl = URL.createObjectURL(await resposta.blob());
+      let seq;
+      try {
+        seq = await mm.urlToNoteSequence(blobUrl);
+      } finally {
+        URL.revokeObjectURL(blobUrl);
+      }
 
       if (!seq || !seq.notes || seq.notes.length === 0) continue;
       if (!firstSeq || (firstSeq.tempos?.length === 0 && seq.tempos?.length > 0)) {
