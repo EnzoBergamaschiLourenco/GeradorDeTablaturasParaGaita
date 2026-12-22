@@ -237,7 +237,7 @@ export default function MontarTablatura() {
   }, []);
 
   const {
-    togglePlayAll, stop, seek, duration, isPlaying, playingId, tempoAtual, progress,
+    togglePlayAll, preloadSequence, isPreloading, stop, seek, duration, isPlaying, playingId, tempoAtual, progress,
     alterarVolume, volumes, alternarSolo, resetarVolumes, soloParteId, changeSpeed, playbackSpeed = {}
   } = useMidiPlayer();
 
@@ -507,6 +507,16 @@ export default function MontarTablatura() {
           console.error(err);
           showAlert(`Falha na tradução da parte ${parteEncontrada.nome}: \n${err.message}`, "Erro", "error");
         }
+      }
+
+      try {
+        await preloadSequence(
+          partesParaProcessar.map((parte) => parte.id),
+          midiSelecionado?.path,
+          volumes
+        );
+      } catch (erroPreload) {
+        console.warn("Não foi possível pré-carregar o MIDI:", erroPreload);
       }
     } finally {
       setIsTraduzindo(false);
@@ -1830,8 +1840,9 @@ export default function MontarTablatura() {
                     <button
                       style={{ ...s.btnPlayAll, padding: '12px 18px', fontSize: '14px', borderRadius: '8px' }}
                       onClick={handleBtnPlayClick}
+                      disabled={isPreloading}
                     >
-                      {playingId === 'ALL' && isPlaying ? '⏸ Pausar Música' : '▶ Tocar Música'}
+                      {isPreloading ? '⏳ Preparando MIDI...' : playingId === 'ALL' && isPlaying ? '⏸ Pausar Música' : '▶ Tocar Música'}
                     </button>
                     {renderBarraProgresso()}
                   </div>
@@ -1863,10 +1874,11 @@ export default function MontarTablatura() {
                       type="button"
                       style={{ ...s.btnPlayIconeFoco, height: 'auto', minHeight: '48px', alignSelf: 'stretch' }}
                       onClick={handleBtnPlayClick}
-                      title={playingId === 'ALL' && isPlaying ? 'Pausar música' : 'Tocar música'}
-                      aria-label={playingId === 'ALL' && isPlaying ? 'Pausar música' : 'Tocar música'}
+                      disabled={isPreloading}
+                      title={isPreloading ? 'Preparando MIDI' : playingId === 'ALL' && isPlaying ? 'Pausar música' : 'Tocar música'}
+                      aria-label={isPreloading ? 'Preparando MIDI' : playingId === 'ALL' && isPlaying ? 'Pausar música' : 'Tocar música'}
                     >
-                      {playingId === 'ALL' && isPlaying ? '⏸' : '▶'}
+                      {isPreloading ? '⏳' : playingId === 'ALL' && isPlaying ? '⏸' : '▶'}
                     </button>
 
                     <div style={{ flex: 1, minWidth: 0 }}>
@@ -2007,10 +2019,11 @@ export default function MontarTablatura() {
                   type="button"
                   style={{ ...s.btnPlayIconeFoco, height: 'auto', minHeight: '48px', alignSelf: 'stretch' }}
                   onClick={handleBtnPlayClick}
-                  title={playingId === 'ALL' && isPlaying ? 'Pausar música' : 'Tocar música'}
-                  aria-label={playingId === 'ALL' && isPlaying ? 'Pausar música' : 'Tocar música'}
+                      disabled={isPreloading}
+                  title={isPreloading ? 'Preparando MIDI' : playingId === 'ALL' && isPlaying ? 'Pausar música' : 'Tocar música'}
+                  aria-label={isPreloading ? 'Preparando MIDI' : playingId === 'ALL' && isPlaying ? 'Pausar música' : 'Tocar música'}
                 >
-                  {playingId === 'ALL' && isPlaying ? '⏸' : '▶'}
+                  {isPreloading ? '⏳' : playingId === 'ALL' && isPlaying ? '⏸' : '▶'}
                 </button>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   {renderBarraProgresso({ semMargemTopo: true })}
