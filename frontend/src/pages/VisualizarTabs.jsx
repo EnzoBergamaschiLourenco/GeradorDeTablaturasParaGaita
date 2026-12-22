@@ -18,7 +18,7 @@ import {
   buscarTablaturaPorId
 } from '../services/tablaturaService';
 import { pareceLinhaDeNotas } from '../utils/tablatura';
-import { temSnapshotMenu } from '../utils/menuSnapshot';
+import { temSnapshotMenu, removerTablaturaDoSnapshot } from '../utils/menuSnapshot';
 
 export default function VisualizarTabs() {
   const { modalConfig, showAlert, showConfirm, closeModal } = useModal();
@@ -457,6 +457,10 @@ Pleased the Lord
           const { error } = await excluirTablatura(tabData.id);
 
           if (error) throw error;
+
+          // Atualiza a cópia da busca guardada na sessão antes de voltar ao
+          // Menu, evitando que o card excluído reapareça com dados obsoletos.
+          removerTablaturaDoSnapshot(tabData.id);
 
           showAlert("Tablatura excluída com sucesso!");
           sairDescartandoSentinela(() => navigateAnimated('/', { expand: false }));
