@@ -126,8 +126,8 @@ export async function salvarNovaTablatura({
   musicaId,
   gaitaId
 }) {
-  return executar(() =>
-    requisicaoApi('/tablaturas', {
+  return executar(async () => {
+    const resposta = await requisicaoApi('/tablaturas', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -137,8 +137,10 @@ export async function salvarNovaTablatura({
         musica_id: musicaId,
         gaita_id: gaitaId
       })
-    })
-  );
+    });
+
+    return resposta.tablatura || null;
+  });
 }
 
 // Busca a avaliação atual do usuário para um arquivo MIDI.
