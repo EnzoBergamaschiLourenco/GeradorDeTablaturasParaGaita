@@ -99,31 +99,28 @@ def usuario_curtiu(tablatura_id: int, usuario_id: int) -> bool:
     return bool(resposta.data)
 
 
-def remover_curtida(tablatura_id: int, usuario_id: int) -> None:
-    (
-        supabase_admin.table("curtidas")
-        .delete()
-        .match({
-            "usuario_id": usuario_id,
-            "tablatura_id": tablatura_id
-        })
-        .execute()
-    )
+def remover_curtida(tablatura_id: int, usuario_id: int) -> bool:
+    resposta = supabase_admin.rpc(
+        "remover_curtida_segura",
+        {
+            "p_tablatura_id": tablatura_id,
+            "p_usuario_id": usuario_id,
+        },
+    ).execute()
 
-def adicionar_curtida(tablatura_id, usuario_id):
-    return (
-        supabase_admin
-        .table("curtidas")
-        .upsert(
-            {
-                "tablatura_id": tablatura_id,
-                "usuario_id": usuario_id,
-                "bool_curtida": True,
-            },
-            on_conflict="usuario_id,tablatura_id",
-        )
-        .execute()
-    )
+    return resposta.data is True
+
+
+def adicionar_curtida(tablatura_id: int, usuario_id: int) -> bool:
+    resposta = supabase_admin.rpc(
+        "adicionar_curtida_segura",
+        {
+            "p_tablatura_id": tablatura_id,
+            "p_usuario_id": usuario_id,
+        },
+    ).execute()
+
+    return resposta.data is True
 
 def atualizar_texto_tablatura(
     tablatura_id: int,
@@ -192,6 +189,19 @@ def salvar_nova_tablatura(
         raise RuntimeError("Não foi possível salvar a tablatura.")
 
     return resposta.data[0]
+
+def buscar_avaliacao_midi(usuario_id: int, midi_id: int) -> dict | None:
+    resposta = (
+        supabase_admin.table("avaliacoes_midi")
+        .select("midi_id, nota, created_at")
+        .eq("usuario_id", usuario_id)
+        .eq("midi_id", midi_id)
+        .limit(1)
+        .execute()
+    )
+
+    return resposta.data[0] if resposta.data else None
+
 
 def avaliar_midi(usuario_id, midi_id, nota):
     return supabase_admin.rpc(
