@@ -170,10 +170,16 @@ def avaliar_midi(
             detail="A nota deve estar entre 1 e 5."
         )
 
-    tablatura_service.avaliar_midi(
+    if midi_id <= 0:
+        raise HTTPException(status_code=404, detail="Arquivo MIDI não encontrado.")
+
+    resultado = tablatura_service.avaliar_midi(
         usuario_id=usuario["id"],
         midi_id=midi_id,
         nota=req.nota
     )
+
+    if resultado.data is not True:
+        raise HTTPException(status_code=404, detail="Arquivo MIDI não encontrado.")
 
     return {"sucesso": True}

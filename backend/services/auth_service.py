@@ -367,7 +367,8 @@ def upload_avatar(usuario_id: int, arquivo, content_type: str = "") -> str:
 
     caminho = f"usuarios/{usuario_id}/{uuid.uuid4().hex}.{extensao}"
 
-    supabase_admin.storage.from_("Fotos de perfil").upload(
+    storage = supabase_admin.storage.from_("Fotos de perfil")
+    storage.upload(
         caminho,
         conteudo,
         file_options={
@@ -376,4 +377,29 @@ def upload_avatar(usuario_id: int, arquivo, content_type: str = "") -> str:
         },
     )
 
-    return supabase_admin.storage.from_("Fotos de perfil").get_public_url(caminho)
+    foto_perfil = storage.get_public_url(caminho)
+
+    try:
+        resposta = (
+            supabase_admin.table("usuarios")
+            .update({"foto_perfil": foto_perfil})
+            .eq("id", usuario_id)
+            .execute()
+        )
+
+        if not resposta.data:
+            raise RuntimeError("Não foi possível atualizar a foto do perfil.")
+
+    except Exception:
+        # Não deixa o objeto recém-enviado órfão caso a atualização do usuário falhe.
+        try:
+            storage.remove([caminho])
+        except Exception:
+            import logging
+            logging.getLogger(__name__).exception(
+                "Falha ao remover avatar não associado: %s",
+                caminho,
+            )
+        raise
+
+    return foto_perfil
