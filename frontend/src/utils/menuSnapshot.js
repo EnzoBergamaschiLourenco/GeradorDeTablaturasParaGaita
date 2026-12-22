@@ -28,9 +28,9 @@ export function lerSnapshotMenu() {
     const bruto = sessionStorage.getItem(CHAVE);
     if (!bruto) return null;
     const dados = JSON.parse(bruto);
-    // Só é um snapshot "válido" (que dispara a restauração) se tiver mesmo uma
-    // lista de resultados pra mostrar.
-    if (!dados || !Array.isArray(dados.resultados) || dados.resultados.length === 0) {
+    // Um snapshot com lista vazia também é válido: por exemplo, quando o
+    // usuário exclui o último resultado da busca e volta para a lista.
+    if (!dados || !Array.isArray(dados.resultados)) {
       return null;
     }
     return dados;
@@ -51,4 +51,29 @@ export function limparSnapshotMenu() {
 // pra decidir se mostra o ✕ de "voltar aos resultados".
 export function temSnapshotMenu() {
   return lerSnapshotMenu() !== null;
+}
+
+// Remove uma tablatura excluída do snapshot para que a restauração da busca
+// não volte a exibir um card que já não existe no banco.
+export function removerTablaturaDoSnapshot(tablaturaId) {
+  try {
+    const bruto = sessionStorage.getItem(CHAVE);
+    if (!bruto) return;
+
+    const dados = JSON.parse(bruto);
+    if (!dados || !Array.isArray(dados.resultados)) return;
+
+    const idRemovido = String(tablaturaId);
+    dados.resultados = dados.resultados.filter(
+      (item) => String(item?.id) !== idRemovido
+    );
+
+    if (String(dados.focoTabId) === idRemovido) {
+      dados.focoTabId = null;
+    }
+
+    sessionStorage.setItem(CHAVE, JSON.stringify(dados));
+  } catch {
+    // Se o storage estiver indisponível, a exclusão no servidor continua válida.
+  }
 }
