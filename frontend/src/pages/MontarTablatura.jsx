@@ -12,7 +12,7 @@ import { useCarregamentoMinimo, usePontinhos } from '../hooks/useCarregamento';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useModal } from '../hooks/useModal';
 import { buscarTonsPorTipo, buscarLayoutPorTomETipo } from '../services/gaitaLayoutService';
-import { salvarNovaTablatura, avaliarMidi } from '../services/tablaturaService';
+import { salvarNovaTablatura, avaliarMidi, buscarMinhaAvaliacaoMidi } from '../services/tablaturaService';
 import { buscarPartesMidi, traduzirTablatura } from '../services/gaitaApiService';
 import { entradaMontagemAutorizada } from '../utils/montagemGuard';
 
@@ -25,6 +25,8 @@ export default function MontarTablatura() {
   const { modalConfig, showAlert, showConfirm, closeModal } = useModal();
 
   const [notaAvaliacao, setNotaAvaliacao] = useState(0);
+  const [avaliacaoExistente, setAvaliacaoExistente] = useState(false);
+  const [carregandoAvaliacao, setCarregandoAvaliacao] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   // Fica visível pelo tempo mínimo mesmo que a operação termine antes.
   const carregandoTela = useCarregamentoMinimo(isLoading);
@@ -98,6 +100,31 @@ export default function MontarTablatura() {
   const [ajustesPendentes, setAjustesPendentes] = useState([]);
   const modalAjusteAberto = ajustesPendentes.length > 0;
   const { usuario } = useAuthUser();
+
+  useEffect(() => {
+    let ativo = true;
+    setNotaAvaliacao(0);
+    setAvaliacaoExistente(false);
+
+    if (!midiSelecionado?.id || !usuario?.id) {
+      setCarregandoAvaliacao(false);
+      return () => { ativo = false; };
+    }
+
+    setCarregandoAvaliacao(true);
+    buscarMinhaAvaliacaoMidi(midiSelecionado.id)
+      .then(({ data, error }) => {
+        if (error) throw error;
+        if (!ativo) return;
+        const nota = Number(data?.nota || 0);
+        setNotaAvaliacao(nota);
+        setAvaliacaoExistente(nota > 0);
+      })
+      .catch((error) => console.error("Erro ao consultar avaliação do MIDI:", error))
+      .finally(() => { if (ativo) setCarregandoAvaliacao(false); });
+
+    return () => { ativo = false; };
+  }, [midiSelecionado?.id, usuario?.id]);
 
   const [linhasLetra, setLinhasLetra] = useState([]);
   const [dragOverInfo, setDragOverInfo] = useState(null);
@@ -286,14 +313,18 @@ export default function MontarTablatura() {
         console.error(insertError);
         showAlert("Erro ao salvar tablatura.", "Erro", "error");
       } else {
-        if (midiSelecionado?.id) {
+        if (midiSelecionado?.id && notaAvaliacao >= 1 && notaAvaliacao <= 5) {
           const { error: ratingError } = await avaliarMidi({
             midiId: midiSelecionado.id,
             nota: notaAvaliacao
           });
-
           if (ratingError) {
             console.error("Erro ao salvar a avaliação do MIDI:", ratingError);
+            showAlert(
+              ratingError.message || "A tablatura foi salva, mas não foi possível atualizar a avaliação do MIDI.",
+              "Aviso",
+              "warning"
+            );
           }
         }
 
@@ -302,23 +333,10 @@ export default function MontarTablatura() {
         // Menu passa pro VisualizarTabs ao clicar num resultado de busca.
         // Salvou: libera a guarda de saída e descarta a entrada-sentinela
         // antes de navegar (sem confirmação — o trabalho foi salvo).
-        sairSemGuarda(() => navigateAnimated('/VisualizarTabs', {
-          expand: true,
-          state: {
-            tab: {
-              id: tablaturaSalva.id,
-              usuario_id: usuario.id,
-              autor_tab: usuario.nome,
-              nome_musica: nome,
-              autor_musica: autor,
-              midi_utilizado: midiSelecionado?.arquivo_midi || 'Nenhum',
-              tom_gaita: tomGaita,
-              tipo_gaita: tipoGaita,
-              created_at: dataAtual,
-              conteudo: textoTablatura
-            }
-          }
-        }));
+        sairSemGuarda(() => navigateAnimated(
+          `/VisualizarTabs?id=${encodeURIComponent(tablaturaSalva.id)}`,
+          { expand: true }
+        ));
       }
     } catch (err) {
       console.error(err);
@@ -1649,7 +1667,11 @@ export default function MontarTablatura() {
                   {midiSelecionado.arquivo_midi}
                 </span>
                 <small style={{ color: 'var(--color-text-muted)', fontSize: 12, display: 'block', marginBottom: '6px' }}>
-                  Avalie este arquivo MIDI:
+                  {carregandoAvaliacao
+                    ? 'Consultando sua avaliação...'
+                    : avaliacaoExistente
+                      ? `Você já avaliou este MIDI: ${notaAvaliacao}/5. Escolha outra nota para atualizar.`
+                      : 'Avalie este arquivo MIDI:'}
                 </small>
                 <div style={{ display: 'flex', gap: '5px' }}>
                   {[1, 2, 3, 4, 5].map((star) => (
