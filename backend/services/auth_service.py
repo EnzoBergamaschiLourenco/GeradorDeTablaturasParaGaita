@@ -243,7 +243,8 @@ def alterar_senha(usuario_id: int, senha_atual: str, senha_nova: str) -> None:
     if not resposta.data:
         raise ValueError("Usuário não encontrado.")
 
-    senha_valida, _ = verify_password(senha_atual, resposta.data[0]["senha"])
+    senha_hash_atual = resposta.data[0]["senha"]
+    senha_valida, _ = verify_password(senha_atual, senha_hash_atual)
 
     if not senha_valida:
         raise ValueError("A senha atual está incorreta.")
@@ -251,15 +252,18 @@ def alterar_senha(usuario_id: int, senha_atual: str, senha_nova: str) -> None:
     novo_hash = hash_password(senha_nova)
 
     resposta = supabase_admin.rpc(
-        "alterar_senha_com_sessao",
+        "alterar_senha_com_sessao_verificada",
         {
             "p_usuario_id": usuario_id,
-            "p_senha_hash": novo_hash,
+            "p_senha_hash_atual": senha_hash_atual,
+            "p_senha_hash_novo": novo_hash,
         },
     ).execute()
 
     if resposta.data is not True:
-        raise RuntimeError("Não foi possível atualizar a senha.")
+        raise ValueError(
+            "A senha foi alterada em outra operação. Faça login novamente."
+        )
 
 
 def excluir_usuario(usuario_id: int, senha: str) -> None:
@@ -277,14 +281,18 @@ def excluir_usuario(usuario_id: int, senha: str) -> None:
     if not resposta.data:
         raise ValueError("Usuário não encontrado.")
 
-    senha_valida, _ = verify_password(senha, resposta.data[0]["senha"])
+    senha_hash_atual = resposta.data[0]["senha"]
+    senha_valida, _ = verify_password(senha, senha_hash_atual)
 
     if not senha_valida:
         raise ValueError("A senha está incorreta.")
 
     resposta = supabase_admin.rpc(
-        "excluir_usuario_com_dados",
-        {"p_usuario_id": usuario_id},
+        "excluir_usuario_com_dados_verificada",
+        {
+            "p_usuario_id": usuario_id,
+            "p_senha_hash_atual": senha_hash_atual,
+        },
     ).execute()
 
     if resposta.data is not True:

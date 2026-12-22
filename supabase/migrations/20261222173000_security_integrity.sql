@@ -6,6 +6,14 @@ BEGIN;
 ALTER TABLE public.usuarios
     ADD COLUMN IF NOT EXISTS token_version integer NOT NULL DEFAULT 0;
 
+-- Curtidas sem usuário ou sem tablatura são inválidas.
+DELETE FROM public.curtidas
+WHERE usuario_id IS NULL OR tablatura_id IS NULL;
+
+ALTER TABLE public.curtidas
+    ALTER COLUMN usuario_id SET NOT NULL,
+    ALTER COLUMN tablatura_id SET NOT NULL;
+
 -- Deduplica curtidas mantendo o registro de maior id.
 DELETE FROM public.curtidas antiga
 USING public.curtidas mais_recente
@@ -252,9 +260,12 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION public.alterar_senha_com_sessao(
+DROP FUNCTION IF EXISTS public.alterar_senha_com_sessao(bigint, text);
+
+CREATE OR REPLACE FUNCTION public.alterar_senha_com_sessao_verificada(
     p_usuario_id bigint,
-    p_senha_hash text
+    p_senha_hash_atual text,
+    p_senha_hash_novo text
 )
 RETURNS boolean
 LANGUAGE plpgsql
@@ -263,16 +274,20 @@ SET search_path = public, pg_temp
 AS $$
 BEGIN
     UPDATE public.usuarios
-    SET senha = p_senha_hash,
+    SET senha = p_senha_hash_novo,
         token_version = token_version + 1
-    WHERE id = p_usuario_id;
+    WHERE id = p_usuario_id
+      AND senha = p_senha_hash_atual;
 
     RETURN FOUND;
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION public.excluir_usuario_com_dados(
-    p_usuario_id bigint
+DROP FUNCTION IF EXISTS public.excluir_usuario_com_dados(bigint);
+
+CREATE OR REPLACE FUNCTION public.excluir_usuario_com_dados_verificada(
+    p_usuario_id bigint,
+    p_senha_hash_atual text
 )
 RETURNS boolean
 LANGUAGE plpgsql
@@ -285,6 +300,7 @@ BEGIN
     SELECT id INTO v_usuario_id
     FROM public.usuarios
     WHERE id = p_usuario_id
+      AND senha = p_senha_hash_atual
     FOR UPDATE;
 
     IF NOT FOUND THEN
@@ -311,14 +327,87 @@ REVOKE ALL ON FUNCTION public.excluir_tablatura_segura(bigint, bigint) FROM PUBL
 REVOKE ALL ON FUNCTION public.registrar_avaliacao_midi_segura(bigint, bigint, numeric) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.criar_solicitacao_recuperacao(bigint, text, timestamptz) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.redefinir_senha_com_token(text, text) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.alterar_senha_com_sessao(bigint, text) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.excluir_usuario_com_dados(bigint) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.alterar_senha_com_sessao_verificada(bigint, text, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.excluir_usuario_com_dados_verificada(bigint, text) FROM PUBLIC, anon, authenticated;
 
 GRANT EXECUTE ON FUNCTION public.excluir_tablatura_segura(bigint, bigint) TO service_role;
 GRANT EXECUTE ON FUNCTION public.registrar_avaliacao_midi_segura(bigint, bigint, numeric) TO service_role;
 GRANT EXECUTE ON FUNCTION public.criar_solicitacao_recuperacao(bigint, text, timestamptz) TO service_role;
 GRANT EXECUTE ON FUNCTION public.redefinir_senha_com_token(text, text) TO service_role;
-GRANT EXECUTE ON FUNCTION public.alterar_senha_com_sessao(bigint, text) TO service_role;
-GRANT EXECUTE ON FUNCTION public.excluir_usuario_com_dados(bigint) TO service_role;
+GRANT EXECUTE ON FUNCTION public.alterar_senha_com_sessao_verificada(bigint, text, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.excluir_usuario_com_dados_verificada(bigint, text) TO service_role;
+
+-- O RPC anterior de avaliações recebia usuario_id diretamente. Revoga
+-- todas as sobrecargas antigas para impedir chamadas por clientes públicos.
+DO $$
+DECLARE
+    funcao regprocedure;
+BEGIN
+    FOR funcao IN
+        SELECT p.oid::regprocedure
+        FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public'
+          AND p.proname = 'registrar_avaliacao_midi'
+    LOOP
+        EXECUTE format(
+            'REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated',
+            funcao
+        );
+    END LOOP;
+END;
+$$;
+
+-- O frontend usa exclusivamente a API FastAPI. As tabelas ficam sem grants
+-- para anon/authenticated; supabase_admin (service_role) continua autorizado.
+ALTER TABLE public.usuarios ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.musicas ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.layouts_gaita ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.arquivos_midi ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.mapeamento_notas ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tablaturas ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.curtidas ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.avaliacoes_midi ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.password_resets ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES ON TABLE
+    public.usuarios,
+    public.musicas,
+    public.layouts_gaita,
+    public.arquivos_midi,
+    public.mapeamento_notas,
+    public.tablaturas,
+    public.curtidas,
+    public.avaliacoes_midi,
+    public.password_resets
+FROM anon, authenticated;
+
+-- Arquivos MIDI devem ser entregues pela API autenticada, não por URL pública.
+UPDATE storage.buckets
+SET public = false
+WHERE name = 'Arquivos MIDI';
+
+DO $$
+DECLARE
+    v_bucket_id uuid;
+BEGIN
+    SELECT id INTO v_bucket_id
+    FROM storage.buckets
+    WHERE name = 'Arquivos MIDI';
+
+    IF v_bucket_id IS NOT NULL THEN
+        DROP POLICY IF EXISTS "deny_client_access_to_midi_bucket"
+            ON storage.objects;
+
+        CREATE POLICY "deny_client_access_to_midi_bucket"
+            ON storage.objects
+            AS RESTRICTIVE
+            FOR ALL
+            TO anon, authenticated
+            USING (bucket_id <> v_bucket_id)
+            WITH CHECK (bucket_id <> v_bucket_id);
+    END IF;
+END;
+$$;
 
 COMMIT;

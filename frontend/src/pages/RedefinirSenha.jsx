@@ -82,7 +82,7 @@ export default function RedefinirSenha() {
     try {
       await redefinirSenha({
         token,
-        senha: novaSenha
+        senha: senhaNova
       });
       setEstado('sucesso');
     } catch (err) {

@@ -266,7 +266,16 @@ def trocar_senha(
             senha_nova=req.senha_nova,
         )
 
-        return {"ok": True}
+        novo_token = create_access_token(
+            usuario["id"],
+            auth_service.buscar_versao_token(usuario["id"]),
+        )
+
+        return {
+            "ok": True,
+            "access_token": novo_token,
+            "token_type": "bearer",
+        }
 
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -311,6 +320,9 @@ async def enviar_avatar(
         )
 
         return {"foto_perfil": foto_perfil}
+
+    except HTTPException:
+        raise
 
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))

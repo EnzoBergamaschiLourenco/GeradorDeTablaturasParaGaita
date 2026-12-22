@@ -174,7 +174,7 @@ export default function Perfil() {
     setLoading(true);
 
     try {
-      await requisicaoApi('/auth/trocar-senha', {
+      const resposta = await requisicaoApi('/auth/trocar-senha', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
@@ -184,6 +184,12 @@ export default function Perfil() {
           senha_nova: senhaNova
         })
       });
+
+      if (!resposta.access_token) {
+        throw new Error('A senha foi alterada, mas não foi possível renovar a sessão. Entre novamente.');
+      }
+
+      localStorage.setItem('access_token', resposta.access_token);
 
       showAlert("Senha alterada com sucesso!", "Sucesso", "success");
       fecharTrocarSenha();
