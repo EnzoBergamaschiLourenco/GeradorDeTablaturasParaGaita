@@ -252,6 +252,14 @@ As funções privilegiadas são executáveis apenas pelo papel `service_role`; o
 
 O rate limiting e os locks de arquivos temporários são mantidos em memória. Mantenha `--workers 1` até substituir esses mecanismos por serviços compartilhados entre processos.
 
+### Migration complementar para curtidas
+
+Antes de publicar esta atualização, execute no SQL Editor do Supabase:
+
+`supabase/migrations/20261222210000_social_actions.sql`
+
+Execute-a depois da migration `20261222173000_security_integrity.sql`. Ela cria as RPCs seguras de curtir/descurtir e reforça o retorno transacional da exclusão de tablaturas.
+
 ## Ajustar a polifonia do Magenta
 
 Após instalar as dependências do frontend, localize:
