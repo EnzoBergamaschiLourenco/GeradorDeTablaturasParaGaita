@@ -12,7 +12,7 @@ MENSAGEM_ERRO_INESPERADO = "Erro interno ao processar a solicitação."
 
 
 @router.get("/busca/musicas")
-async def listar_musicas():
+def listar_musicas():
     try:
         return {"musicas": busca_service.listar_musicas()}
     except Exception:
@@ -21,7 +21,7 @@ async def listar_musicas():
 
 
 @router.get("/busca/usuarios")
-async def listar_usuarios():
+def listar_usuarios():
     try:
         return {"usuarios": busca_service.listar_usuarios()}
     except Exception:

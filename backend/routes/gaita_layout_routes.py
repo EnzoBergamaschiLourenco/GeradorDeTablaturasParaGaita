@@ -12,7 +12,7 @@ MENSAGEM_ERRO_INESPERADO = "Erro interno ao processar a solicitação."
 
 
 @router.get("/layouts-gaita/tons")
-async def buscar_tons(tipo: str = ""):
+def buscar_tons(tipo: str = ""):
     try:
         tons = gaita_layout_service.buscar_tons_por_tipo(tipo)
         return {"tons": tons}
@@ -22,7 +22,7 @@ async def buscar_tons(tipo: str = ""):
 
 
 @router.get("/layouts-gaita/por-tom")
-async def buscar_layout(tom: str, tipo: str):
+def buscar_layout(tom: str, tipo: str):
     try:
         layout = gaita_layout_service.buscar_layout_por_tom_tipo(
             tom=tom,

@@ -21,7 +21,7 @@ class CriarMusicaRequest(BaseModel):
 
 
 @router.get("/musicas/por-ids")
-async def buscar_musicas_por_ids(ids: list[int] = Query(default=[])):
+def buscar_musicas_por_ids(ids: list[int] = Query(default=[])):
     try:
         return {
             "musicas": musica_service.buscar_musicas_por_ids(ids)
@@ -32,7 +32,7 @@ async def buscar_musicas_por_ids(ids: list[int] = Query(default=[])):
 
 
 @router.get("/musicas/exata")
-async def buscar_musica_exata(nome: str, autor: str):
+def buscar_musica_exata(nome: str, autor: str):
     try:
         musica = musica_service.buscar_musica_exata(nome, autor)
         return {"musica": musica}
@@ -42,7 +42,7 @@ async def buscar_musica_exata(nome: str, autor: str):
 
 
 @router.post("/musicas")
-async def criar_musica(
+def criar_musica(
     req: CriarMusicaRequest,
     request: Request,
     usuario: dict = Depends(obter_usuario_autenticado),
@@ -63,7 +63,7 @@ async def criar_musica(
 
 
 @router.get("/musicas/{musica_id}/midis")
-async def buscar_arquivos_midi(musica_id: int):
+def buscar_arquivos_midi(musica_id: int):
     try:
         return {
             "midis": musica_service.buscar_arquivos_midi_por_musica(musica_id)
@@ -74,7 +74,7 @@ async def buscar_arquivos_midi(musica_id: int):
 
 
 @router.get("/midis/avaliacoes")
-async def buscar_avaliacoes_midi(ids: list[int] = Query(default=[])):
+def buscar_avaliacoes_midi(ids: list[int] = Query(default=[])):
     try:
         return {
             "avaliacoes": musica_service.buscar_avaliacoes_midi(ids)

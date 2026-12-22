@@ -89,7 +89,7 @@ def _enviar_email_seguro(destino: str, link: str) -> None:
 
 
 @router.post("/esqueci-senha")
-async def esqueci_senha(
+def esqueci_senha(
     req: EsqueciSenhaRequest,
     background: BackgroundTasks,
     request: Request,
@@ -112,7 +112,7 @@ async def esqueci_senha(
 
 
 @router.post("/redefinir-senha")
-async def redefinir_senha(req: RedefinirSenhaRequest, request: Request):
+def redefinir_senha(req: RedefinirSenhaRequest, request: Request):
     limitar_requisicoes(request, "redefinir-senha", 10, 15 * 60)
     try:
         password_reset_service.redefinir(req.token, req.senha)
@@ -126,7 +126,7 @@ async def redefinir_senha(req: RedefinirSenhaRequest, request: Request):
 
 
 @router.post("/registrar")
-async def registrar(req: RegistrarRequest, request: Request):
+def registrar(req: RegistrarRequest, request: Request):
     limitar_requisicoes(request, "registrar", 5, 60 * 60)
     try:
         usuario = auth_service.registrar_usuario(
@@ -161,7 +161,7 @@ async def registrar(req: RegistrarRequest, request: Request):
 
 
 @router.post("/login")
-async def login(req: LoginRequest, request: Request):
+def login(req: LoginRequest, request: Request):
     limitar_requisicoes(request, "login", 10, 15 * 60)
     try:
         usuario = auth_service.autenticar_usuario(
@@ -198,7 +198,7 @@ async def login(req: LoginRequest, request: Request):
 
 
 @router.get("/me")
-async def meu_usuario(
+def meu_usuario(
     usuario: dict = Depends(obter_usuario_autenticado),
 ):
     return {"usuario": usuario}
@@ -209,7 +209,7 @@ class AtualizarPerfilRequest(BaseModel):
 
 
 @router.put("/perfil")
-async def atualizar_meu_perfil(
+def atualizar_meu_perfil(
     req: AtualizarPerfilRequest,
     usuario: dict = Depends(obter_usuario_autenticado),
 ):
@@ -240,7 +240,7 @@ class ExcluirContaRequest(BaseModel):
 
 
 @router.post("/trocar-senha")
-async def trocar_senha(
+def trocar_senha(
     req: AlterarSenhaRequest,
     usuario: dict = Depends(obter_usuario_autenticado),
 ):
@@ -265,7 +265,7 @@ async def trocar_senha(
 
 
 @router.post("/excluir-conta")
-async def excluir_conta(
+def excluir_conta(
     req: ExcluirContaRequest,
     usuario: dict = Depends(obter_usuario_autenticado),
 ):

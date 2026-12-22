@@ -31,7 +31,7 @@ MENSAGEM_ERRO_INESPERADO = "Erro interno ao processar a solicitação."
 
 
 @router.get("/midi/partes/{caminho_completo:path}")
-async def get_partes(
+def get_partes(
     caminho_completo: str,
     request: Request,
     usuario: dict = Depends(obter_usuario_autenticado)
@@ -57,7 +57,7 @@ async def get_partes(
 
 @router.get("/midi/play/{caminho_completo:path}")
 
-async def tocar_midi(
+def tocar_midi(
     caminho_completo: str,
     background_tasks: BackgroundTasks,
     request: Request,
@@ -128,7 +128,7 @@ class TraducaoRequest(BaseModel):
     overrides: Optional[Dict[str, str]] = Field(default=None, max_length=100)
 
 @router.post("/midi/traduzir")
-async def traduzir_tablatura(
+def traduzir_tablatura(
     req: TraducaoRequest,
     request: Request,
     usuario: dict = Depends(obter_usuario_autenticado)
