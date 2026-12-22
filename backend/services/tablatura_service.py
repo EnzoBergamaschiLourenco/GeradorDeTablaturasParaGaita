@@ -1,6 +1,11 @@
 
+import logging
+
 from core.errors import ErroDeNegocio
 from core.supabase_client import supabase_admin
+
+
+logger = logging.getLogger(__name__)
 
 
 SELECT_TבלATURAS = """
@@ -139,12 +144,41 @@ def atualizar_texto_tablatura(
 
 
 def excluir_tablatura(tablatura_id: int, usuario_id: int) -> bool:
+    # Confere a propriedade usando o cliente administrativo no backend.
+    # A função SQL chamada abaixo só é executável por service_role e realiza
+    # a exclusão das curtidas + tablatura na mesma transação.
+    registro = (
+        supabase_admin.table("tablaturas")
+        .select("id, usuario_id")
+        .eq("id", tablatura_id)
+        .limit(1)
+        .execute()
+    )
+
+    if not registro.data:
+        return False
+
+    try:
+        proprietario_id = int(registro.data[0]["usuario_id"])
+        usuario_autenticado_id = int(usuario_id)
+    except (KeyError, TypeError, ValueError):
+        logger.exception(
+            "Não foi possível validar a propriedade da tablatura %s.",
+            tablatura_id,
+        )
+        return False
+
+    if proprietario_id != usuario_autenticado_id:
+        logger.warning(
+            "Usuário %s tentou excluir tablatura %s pertencente a outro usuário.",
+            usuario_autenticado_id,
+            tablatura_id,
+        )
+        return False
+
     resposta = supabase_admin.rpc(
         "excluir_tablatura_segura",
-        {
-            "p_tablatura_id": tablatura_id,
-            "p_usuario_id": usuario_id,
-        },
+        {"p_tablatura_id": tablatura_id},
     ).execute()
 
     return resposta.data is True
