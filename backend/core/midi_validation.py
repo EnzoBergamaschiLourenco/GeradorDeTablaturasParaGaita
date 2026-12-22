@@ -17,7 +17,7 @@ def validar_conteudo_midi(conteudo: bytes) -> mido.MidiFile:
         raise ValueError("O arquivo MIDI deve ter no máximo 25 MB.")
 
     try:
-        midi = mido.MidiFile(file=BytesIO(conteudo), clip=False)
+        midi = mido.MidiFile(file=BytesIO(conteudo), clip=True)
     except Exception as erro:
         raise ValueError("O conteúdo enviado não é um arquivo MIDI válido.") from erro
 
