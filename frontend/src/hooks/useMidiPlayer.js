@@ -25,6 +25,8 @@ export function useMidiPlayer() {
   const currentPartesIdsRef = useRef([]);
   const currentMidiPathRef = useRef('');
   const sequenceRef = useRef(null);
+  const sequenceKeyRef = useRef(null);
+  const preloadPromiseRef = useRef(null);
   const partesNotasRef = useRef({});
   const soloParteIdRef = useRef(null);
   const volumesAntesSoloRef = useRef(null);
@@ -44,6 +46,7 @@ export function useMidiPlayer() {
   const [tempoAtual, setTempoAtual] = useState(0);
   const [volumes, setVolumesState] = useState({});
   const [soloParteId, setSoloParteId] = useState(null);
+  const [isPreloading, setIsPreloading] = useState(false);
 
   const extractInstrumentNumber = (id) => {
     const numStr = String(id).replace(/\D/g, '');
@@ -243,6 +246,44 @@ export function useMidiPlayer() {
     playerRef.current.setTempo(baseTempo * playbackSpeedRef.current);
   };
 
+  const criarChaveSequencia = (partesIds, midiPath) =>
+    JSON.stringify([midiPath, [...partesIds].sort()]);
+
+  const preloadSequence = async (partesIds, midiPath, volumesObj) => {
+    if (!midiPath || !Array.isArray(partesIds) || partesIds.length === 0) return null;
+
+    if (volumesObj) {
+      Object.keys(volumesObj).forEach((id) => {
+        currentVolumesRef.current[id] = volumesObj[id];
+      });
+    }
+
+    const key = criarChaveSequencia(partesIds, midiPath);
+    if (sequenceKeyRef.current === key && sequenceRef.current) {
+      if (!playerRef.current) setupPlayer();
+      return sequenceRef.current;
+    }
+    if (preloadPromiseRef.current?.key === key) return preloadPromiseRef.current.promise;
+
+    setIsPreloading(true);
+    const promise = (async () => {
+      const sequence = await loadCombinedSequence(partesIds, midiPath);
+      sequenceKeyRef.current = key;
+      setupPlayer();
+      return sequence;
+    })();
+    preloadPromiseRef.current = { key, promise };
+
+    try {
+      return await promise;
+    } finally {
+      if (preloadPromiseRef.current?.key === key) {
+        preloadPromiseRef.current = null;
+        setIsPreloading(false);
+      }
+    }
+  };
+
   const stopAll = () => {
     stopPlaybackClock();
     if (playerRef.current) {
@@ -312,10 +353,22 @@ export function useMidiPlayer() {
 
   const startAll = async (partesIds, midiPath, startTime = 0) => {
     try {
-      stopAll();
+      stopPlaybackClock();
+      if (playerRef.current) {
+        try { playerRef.current.stop(); } catch { }
+      }
+      isPlayingRef.current = false;
+      playingIdRef.current = null;
+      setIsPlaying(false);
+      setPlayingId(null);
 
-      const combinedSequence = await loadCombinedSequence(partesIds, midiPath);
-      setupPlayer();
+      const combinedSequence = await preloadSequence(partesIds, midiPath);
+      if (!combinedSequence || !playerRef.current) {
+        throw new Error("Não foi possível preparar a reprodução do MIDI.");
+      }
+      if (audioCtxRef.current?.state === "suspended") {
+        await audioCtxRef.current.resume();
+      }
 
       // Inicia a música com parâmetro 'undefined' para qpm e força via setTempo em seguida
       playerRef.current.polySynth.maxPolyphony = 1000
@@ -498,6 +551,9 @@ export function useMidiPlayer() {
       return;
     }
     if (playerRef.current) {
+      if (audioCtxRef.current?.state === "suspended") {
+        await audioCtxRef.current.resume();
+      }
       resumeAll();
       return;
     }
@@ -513,6 +569,8 @@ export function useMidiPlayer() {
 
   return {
     togglePlayAll,
+    preloadSequence,
+    isPreloading,
     stop: stopAll,
     seek,
     setVolumes: setVolume,
