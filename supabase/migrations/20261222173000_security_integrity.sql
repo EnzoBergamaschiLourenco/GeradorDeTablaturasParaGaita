@@ -399,13 +399,15 @@ BEGIN
         DROP POLICY IF EXISTS "deny_client_access_to_midi_bucket"
             ON storage.objects;
 
-        CREATE POLICY "deny_client_access_to_midi_bucket"
-            ON storage.objects
-            AS RESTRICTIVE
-            FOR ALL
-            TO anon, authenticated
-            USING (bucket_id <> v_bucket_id)
-            WITH CHECK (bucket_id <> v_bucket_id);
+        EXECUTE format(
+            'CREATE POLICY "deny_client_access_to_midi_bucket" '
+            || 'ON storage.objects AS RESTRICTIVE FOR ALL '
+            || 'TO anon, authenticated '
+            || 'USING (bucket_id <> %L::uuid) '
+            || 'WITH CHECK (bucket_id <> %L::uuid)',
+            v_bucket_id,
+            v_bucket_id
+        );
     END IF;
 END;
 $$;

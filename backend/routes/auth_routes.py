@@ -187,7 +187,10 @@ def login(req: LoginRequest, request: Request):
                 detail="E-mail ou senha incorretos.",
             )
 
-        token = create_access_token(usuario["id"])
+        token = create_access_token(
+            usuario["id"],
+            auth_service.buscar_versao_token(usuario["id"]),
+        )
 
         return {
             "access_token": token,
