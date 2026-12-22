@@ -76,7 +76,9 @@ def curtir_tablatura(
     tablatura_id: int,
     usuario: dict = Depends(obter_usuario_autenticado)
 ):
-    tablatura_service.adicionar_curtida(tablatura_id, usuario["id"])
+    sucesso = tablatura_service.adicionar_curtida(tablatura_id, usuario["id"])
+    if not sucesso:
+        raise HTTPException(status_code=404, detail="Tablatura não encontrada.")
     return {"sucesso": True}
 
 
@@ -85,7 +87,9 @@ def descurtir_tablatura(
     tablatura_id: int,
     usuario: dict = Depends(obter_usuario_autenticado)
 ):
-    tablatura_service.remover_curtida(tablatura_id, usuario["id"])
+    sucesso = tablatura_service.remover_curtida(tablatura_id, usuario["id"])
+    if not sucesso:
+        raise HTTPException(status_code=404, detail="Tablatura não encontrada.")
     return {"sucesso": True}
 
 
@@ -156,6 +160,18 @@ def criar_tablatura(
             status_code=500,
             detail=MENSAGEM_ERRO_INESPERADO
         )
+
+
+@router.get("/avaliacoes-midi/{midi_id}/minha")
+def buscar_minha_avaliacao_midi(
+    midi_id: int,
+    usuario: dict = Depends(obter_usuario_autenticado),
+):
+    if midi_id <= 0:
+        raise HTTPException(status_code=404, detail="Arquivo MIDI não encontrado.")
+
+    avaliacao = tablatura_service.buscar_avaliacao_midi(usuario["id"], midi_id)
+    return {"avaliacao": avaliacao}
 
 
 @router.post("/avaliacoes-midi/{midi_id}")
