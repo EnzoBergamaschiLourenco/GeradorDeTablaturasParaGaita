@@ -12,8 +12,9 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
 from fastapi import File, UploadFile
+from starlette.concurrency import run_in_threadpool
 
-from core.security import create_access_token, decode_access_token
+from core.security import create_access_token, decode_access_token_versioned
 from core.rate_limit import limitar_requisicoes
 from services import auth_service
 
@@ -52,7 +53,7 @@ def obter_usuario_autenticado(
         )
 
     try:
-        usuario_id = decode_access_token(credenciais.credentials)
+        usuario_id, token_version = decode_access_token_versioned(credenciais.credentials)
     except ValueError:
         raise HTTPException(
             status_code=401,
@@ -66,6 +67,14 @@ def obter_usuario_autenticado(
         raise HTTPException(
             status_code=401,
             detail="Usuário não encontrado.",
+        )
+
+    versao_atual = int(usuario.pop("token_version", 0))
+    if versao_atual != token_version:
+        raise HTTPException(
+            status_code=401,
+            detail="Sessão revogada. Faça login novamente.",
+            headers={"WWW-Authenticate": "Bearer"},
         )
 
     return usuario
@@ -135,7 +144,10 @@ def registrar(req: RegistrarRequest, request: Request):
             senha=req.senha,
         )
 
-        token = create_access_token(usuario["id"])
+        token = create_access_token(
+            usuario["id"],
+            auth_service.buscar_versao_token(usuario["id"]),
+        )
 
         return {
             "access_token": token,
@@ -290,9 +302,10 @@ async def enviar_avatar(
     arquivo: UploadFile = File(...),
     usuario: dict = Depends(obter_usuario_autenticado),
 ):
-    limitar_requisicoes(request, "avatar", 5, 15 * 60)
     try:
-        foto_perfil = auth_service.upload_avatar(
+        limitar_requisicoes(request, "avatar", 5, 15 * 60)
+        foto_perfil = await run_in_threadpool(
+            auth_service.upload_avatar,
             usuario_id=usuario["id"],
             arquivo=arquivo,
         )

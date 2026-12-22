@@ -235,6 +235,23 @@ Não aumente o número de workers até que esse controle seja substituído por u
 - Arquivos MIDI derivados são removidos após o envio da resposta HTTP ou quando ocorre uma falha durante sua geração.
 - A limpeza local atua somente dentro do diretório permitido. Ela não exclui os arquivos originais armazenados no Supabase.
 
+## Migration SQL obrigatória antes de atualizar o backend
+
+Execute uma única vez no **SQL Editor** do Supabase o arquivo:
+
+`supabase/migrations/20261222173000_security_integrity.sql`
+
+Faça um backup antes de executar. A migration:
+- adiciona `usuarios.token_version`, usada para revogar JWTs após troca ou redefinição de senha;
+- deduplica curtidas e avaliações e cria índices únicos por usuário/registro;
+- adiciona a chave estrangeira de `avaliacoes_midi.usuario_id`;
+- remove a unicidade global do nome de exibição `arquivos_midi.arquivo_midi` e torna o `path` único quando informado;
+- cria RPCs transacionais para exclusão de tablaturas e contas, avaliação MIDI, alteração de senha e recuperação de senha.
+
+As funções privilegiadas são executáveis apenas pelo papel `service_role`; o frontend não deve chamá-las diretamente.
+
+O rate limiting e os locks de arquivos temporários são mantidos em memória. Mantenha `--workers 1` até substituir esses mecanismos por serviços compartilhados entre processos.
+
 ## Ajustar a polifonia do Magenta
 
 Após instalar as dependências do frontend, localize:

@@ -1,4 +1,5 @@
 
+from core.errors import ErroDeNegocio
 from core.supabase_client import supabase_admin
 
 
@@ -141,29 +142,15 @@ def atualizar_texto_tablatura(
 
 
 def excluir_tablatura(tablatura_id: int, usuario_id: int) -> bool:
-    # Confere a propriedade antes de excluir qualquer dado.
-    existente = (
-        supabase_admin.table("tablaturas")
-        .select("id")
-        .eq("id", tablatura_id)
-        .eq("usuario_id", usuario_id)
-        .limit(1)
-        .execute()
-    )
-
-    if not existente.data:
-        return False
-
-    # O schema atual não possui ON DELETE CASCADE.
-    supabase_admin.table("curtidas").delete().eq(
-        "tablatura_id", tablatura_id
+    resposta = supabase_admin.rpc(
+        "excluir_tablatura_segura",
+        {
+            "p_tablatura_id": tablatura_id,
+            "p_usuario_id": usuario_id,
+        },
     ).execute()
 
-    supabase_admin.table("tablaturas").delete().eq(
-        "id", tablatura_id
-    ).eq("usuario_id", usuario_id).execute()
-
-    return True
+    return resposta.data is True
 
 
 def salvar_nova_tablatura(
@@ -174,6 +161,20 @@ def salvar_nova_tablatura(
     musica_id: int,
     gaita_id: int
 ) -> dict:
+    if midi_id is not None:
+        midi = (
+            supabase_admin.table("arquivos_midi")
+            .select("id, musica_id")
+            .eq("id", midi_id)
+            .limit(1)
+            .execute()
+        )
+
+        if not midi.data or midi.data[0]["musica_id"] != musica_id:
+            raise ErroDeNegocio(
+                "O arquivo MIDI selecionado não pertence à música informada."
+            )
+
     resposta = (
         supabase_admin.table("tablaturas")
         .insert({
@@ -194,7 +195,7 @@ def salvar_nova_tablatura(
 
 def avaliar_midi(usuario_id, midi_id, nota):
     return supabase_admin.rpc(
-        "registrar_avaliacao_midi",
+        "registrar_avaliacao_midi_segura",
         {
             "p_usuario_id": usuario_id,
             "p_midi_id": midi_id,

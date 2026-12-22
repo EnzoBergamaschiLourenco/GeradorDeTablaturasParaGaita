@@ -3,6 +3,7 @@ import logging
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from core.rate_limit import limitar_requisicoes
 from routes.auth_routes import obter_usuario_autenticado
@@ -91,9 +92,10 @@ async def enviar_arquivo_midi(
     arquivo: UploadFile = File(...),
     usuario: dict = Depends(obter_usuario_autenticado),
 ):
-    limitar_requisicoes(request, "upload-midi", 20, 60 * 60)
     try:
-        midi = musica_service.upload_arquivo_midi(
+        limitar_requisicoes(request, "upload-midi", 20, 60 * 60)
+        midi = await run_in_threadpool(
+            musica_service.upload_arquivo_midi,
             musica_id=musica_id,
             arquivo=arquivo,
         )

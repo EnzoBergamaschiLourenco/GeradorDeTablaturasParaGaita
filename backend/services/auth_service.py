@@ -111,7 +111,7 @@ def buscar_usuario_por_id(usuario_id: int) -> dict | None:
     """Busca um usuário pelo identificador interno."""
     resposta = (
         supabase_admin.table("usuarios")
-        .select("id, nome, email, foto_perfil")
+        .select("id, nome, email, foto_perfil, token_version")
         .eq("id", usuario_id)
         .limit(1)
         .execute()
@@ -121,6 +121,21 @@ def buscar_usuario_por_id(usuario_id: int) -> dict | None:
         return None
 
     return resposta.data[0]
+
+
+def buscar_versao_token(usuario_id: int) -> int:
+    resposta = (
+        supabase_admin.table("usuarios")
+        .select("token_version")
+        .eq("id", usuario_id)
+        .limit(1)
+        .execute()
+    )
+
+    if not resposta.data:
+        raise ValueError("Usuário não encontrado.")
+
+    return int(resposta.data[0].get("token_version", 0))
 
 
 def autenticar_usuario(email: str, senha: str) -> dict | None:
@@ -235,12 +250,16 @@ def alterar_senha(usuario_id: int, senha_atual: str, senha_nova: str) -> None:
 
     novo_hash = hash_password(senha_nova)
 
-    (
-        supabase_admin.table("usuarios")
-        .update({"senha": novo_hash})
-        .eq("id", usuario_id)
-        .execute()
-    )
+    resposta = supabase_admin.rpc(
+        "alterar_senha_com_sessao",
+        {
+            "p_usuario_id": usuario_id,
+            "p_senha_hash": novo_hash,
+        },
+    ).execute()
+
+    if resposta.data is not True:
+        raise RuntimeError("Não foi possível atualizar a senha.")
 
 
 def excluir_usuario(usuario_id: int, senha: str) -> None:
@@ -263,12 +282,31 @@ def excluir_usuario(usuario_id: int, senha: str) -> None:
     if not senha_valida:
         raise ValueError("A senha está incorreta.")
 
-    (
-        supabase_admin.table("usuarios")
-        .delete()
-        .eq("id", usuario_id)
-        .execute()
-    )
+    resposta = supabase_admin.rpc(
+        "excluir_usuario_com_dados",
+        {"p_usuario_id": usuario_id},
+    ).execute()
+
+    if resposta.data is not True:
+        raise RuntimeError("Não foi possível excluir a conta.")
+
+    # Remove também os arquivos públicos do avatar, quando existentes.
+    try:
+        storage = supabase_admin.storage.from_("Fotos de perfil")
+        itens = storage.list(f"usuarios/{usuario_id}")
+        caminhos = [
+            f"usuarios/{usuario_id}/{item['name']}"
+            for item in (itens or [])
+            if item.get("name")
+        ]
+        if caminhos:
+            storage.remove(caminhos)
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception(
+            "Conta %s excluída, mas houve falha ao remover arquivos do avatar.",
+            usuario_id,
+        )
 
 
 def upload_avatar(usuario_id: int, arquivo, content_type: str = "") -> str:

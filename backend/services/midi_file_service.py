@@ -5,7 +5,7 @@ import mido
 from core.errors import ErroDeNegocio
 from core.midi_validation import MAX_MIDI_SIZE_BYTES, validar_conteudo_midi
 from core.paths import ARQUIVOS_PATH, _garantir_dentro_da_raiz, resolver_caminho_seguro
-from core.supabase_client import supabase
+from core.supabase_client import supabase_admin
 from core.temp_storage import arquivo_em_uso, arquivo_em_download
 import tempfile
 
@@ -21,7 +21,7 @@ def baixar_e_extrair_partes(caminho_completo: str):
             caminho_temporario = None
 
             try:
-                response = supabase.storage.from_("Arquivos MIDI").download(
+                response = supabase_admin.storage.from_("Arquivos MIDI").download(
                     caminho_completo
                 )
                 validar_conteudo_midi(response)

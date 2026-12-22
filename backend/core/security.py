@@ -110,16 +110,20 @@ def verify_password(
 # JWT
 # ============================================================
 
-def create_access_token(user_id: int) -> str:
+def create_access_token(user_id: int, token_version: int = 0) -> str:
     """
     Gera um JWT de acesso associado ao ID do usuário.
     """
+
+    if user_id <= 0 or token_version < 0:
+        raise ValueError("Identificador ou versão de sessão inválidos.")
 
     agora = datetime.now(timezone.utc)
 
     payload = {
         "sub": str(user_id),
         "type": "access",
+        "ver": token_version,
         "iat": agora,
         "exp": agora + timedelta(
             minutes=JWT_ACCESS_TOKEN_MINUTES
@@ -134,13 +138,13 @@ def create_access_token(user_id: int) -> str:
 
 
 def decode_access_token(token: str) -> int:
-    """
-    Valida um JWT e retorna o ID do usuário.
+    """Valida um JWT e retorna o ID do usuário."""
+    user_id, _ = decode_access_token_versioned(token)
+    return user_id
 
-    Levanta ValueError quando o token é inválido,
-    expirado ou não representa um token de acesso.
-    """
 
+def decode_access_token_versioned(token: str) -> tuple[int, int]:
+    """Valida um JWT e retorna o ID e a versão de sessão."""
     try:
         payload = jwt.decode(
             token,
@@ -152,16 +156,23 @@ def decode_access_token(token: str) -> int:
             raise ValueError("Tipo de token inválido.")
 
         subject = payload.get("sub")
-
         if not subject:
             raise ValueError("Token sem identificação de usuário.")
 
         user_id = int(subject)
+        token_version = payload.get("ver", 0)
 
         if user_id <= 0:
             raise ValueError("Identificador de usuário inválido.")
 
-        return user_id
+        if (
+            isinstance(token_version, bool)
+            or not isinstance(token_version, int)
+            or token_version < 0
+        ):
+            raise ValueError("Versão de sessão inválida.")
+
+        return user_id, token_version
 
     except (JWTError, TypeError, ValueError) as exc:
         raise ValueError("Token inválido ou expirado.") from exc
