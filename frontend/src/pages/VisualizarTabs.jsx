@@ -308,6 +308,11 @@ Pleased the Lord
       if (typeof count === 'number') setTotalCurtidas(count);
     } catch (error) {
       console.error("Erro ao curtir:", error);
+      showAlert(
+        error.message || "Não foi possível registrar a curtida.",
+        "Erro",
+        "error"
+      );
     } finally {
       curtindoRef.current = false;
       setProcessandoCurtida(false);
@@ -457,7 +462,11 @@ Pleased the Lord
           sairDescartandoSentinela(() => navigateAnimated('/', { expand: false }));
         } catch (error) {
           console.error("Erro ao excluir:", error);
-          showAlert("Ocorreu um erro ao excluir a tablatura.");
+          showAlert(
+            error.message || "Ocorreu um erro ao excluir a tablatura.",
+            "Erro",
+            "error"
+          );
         }
       }
     });
