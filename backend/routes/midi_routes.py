@@ -3,7 +3,7 @@ import os
 import json
 from typing import Optional, Dict
 
-from fastapi import APIRouter, HTTPException, BackgroundTasks, Depends
+from fastapi import APIRouter, HTTPException, BackgroundTasks, Depends, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from routes.auth_routes import obter_usuario_autenticado
@@ -15,6 +15,7 @@ from core.temp_storage import (
     arquivo_em_uso,
 )
 from core.errors import ErroDeNegocio
+from core.rate_limit import limitar_requisicoes
 from core.paths import resolver_caminho_seguro
 from services import midi_file_service, gaita_translation_service
 
@@ -32,8 +33,10 @@ MENSAGEM_ERRO_INESPERADO = "Erro interno ao processar a solicitação."
 @router.get("/midi/partes/{caminho_completo:path}")
 async def get_partes(
     caminho_completo: str,
+    request: Request,
     usuario: dict = Depends(obter_usuario_autenticado)
 ):
+    limitar_requisicoes(request, "midi-partes", 30, 60)
     try:
         midi = musica_service.buscar_midi_por_path(caminho_completo)
 
@@ -57,9 +60,11 @@ async def get_partes(
 async def tocar_midi(
     caminho_completo: str,
     background_tasks: BackgroundTasks,
+    request: Request,
     usuario: dict = Depends(obter_usuario_autenticado),
     partes: Optional[str] = ""
 ):
+    limitar_requisicoes(request, "midi-play", 60, 60)
     try:
         midi = musica_service.buscar_midi_por_path(caminho_completo)
 
@@ -125,8 +130,10 @@ class TraducaoRequest(BaseModel):
 @router.post("/midi/traduzir")
 async def traduzir_tablatura(
     req: TraducaoRequest,
+    request: Request,
     usuario: dict = Depends(obter_usuario_autenticado)
 ):
+    limitar_requisicoes(request, "midi-traduzir", 30, 60)
     try:
         midi = musica_service.buscar_midi_por_path(req.caminho_completo)
 

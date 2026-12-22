@@ -3,6 +3,7 @@ import os
 import uuid
 
 from core.supabase_client import supabase_admin
+from core.midi_validation import MAX_MIDI_SIZE_BYTES, validar_conteudo_midi
 
 
 def buscar_musicas_por_ids(ids: list[int]) -> list:
@@ -84,9 +85,12 @@ def upload_arquivo_midi(musica_id: int, arquivo) -> dict:
     if extensao not in (".mid", ".midi"):
         raise ValueError("Envie um arquivo MIDI válido (.mid ou .midi).")
 
-    conteudo = arquivo.file.read()
+    arquivo.file.seek(0)
+    conteudo = arquivo.file.read(MAX_MIDI_SIZE_BYTES + 1)
     if not conteudo:
         raise ValueError("O arquivo enviado está vazio.")
+
+    validar_conteudo_midi(conteudo)
 
     nome_seguro = (
         nome_original
@@ -95,7 +99,7 @@ def upload_arquivo_midi(musica_id: int, arquivo) -> dict:
     )
 
     caminho = f"{musica_id}/{uuid.uuid4().hex}_{nome_seguro}"
-    content_type = arquivo.content_type or "application/octet-stream"
+    content_type = "audio/midi"
 
     supabase_admin.storage.from_("Arquivos MIDI").upload(
         caminho,

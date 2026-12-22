@@ -1,9 +1,10 @@
 
 import logging
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
+from pydantic import BaseModel, Field
 
+from core.rate_limit import limitar_requisicoes
 from routes.auth_routes import obter_usuario_autenticado
 from services import musica_service
 
@@ -14,9 +15,9 @@ MENSAGEM_ERRO_INESPERADO = "Erro interno ao processar a solicitação."
 
 
 class CriarMusicaRequest(BaseModel):
-    nome: str
-    autor: str
-    letra: str
+    nome: str = Field(min_length=1, max_length=200)
+    autor: str = Field(min_length=1, max_length=200)
+    letra: str = Field(min_length=1, max_length=100_000)
 
 
 @router.get("/musicas/por-ids")
@@ -43,8 +44,10 @@ async def buscar_musica_exata(nome: str, autor: str):
 @router.post("/musicas")
 async def criar_musica(
     req: CriarMusicaRequest,
+    request: Request,
     usuario: dict = Depends(obter_usuario_autenticado),
 ):
+    limitar_requisicoes(request, "criar-musica", 10, 60 * 60)
     try:
         musica = musica_service.criar_musica(
             nome=req.nome,
@@ -84,9 +87,11 @@ async def buscar_avaliacoes_midi(ids: list[int] = Query(default=[])):
 @router.post("/musicas/{musica_id}/midis")
 async def enviar_arquivo_midi(
     musica_id: int,
+    request: Request,
     arquivo: UploadFile = File(...),
     usuario: dict = Depends(obter_usuario_autenticado),
 ):
+    limitar_requisicoes(request, "upload-midi", 20, 60 * 60)
     try:
         midi = musica_service.upload_arquivo_midi(
             musica_id=musica_id,
@@ -98,3 +103,5 @@ async def enviar_arquivo_midi(
     except Exception:
         logger.exception("Erro inesperado ao enviar arquivo MIDI")
         raise HTTPException(status_code=500, detail=MENSAGEM_ERRO_INESPERADO)
+    finally:
+        await arquivo.close()

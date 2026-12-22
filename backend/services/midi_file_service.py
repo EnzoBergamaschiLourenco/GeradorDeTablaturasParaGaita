@@ -3,6 +3,7 @@ import os
 import mido
 
 from core.errors import ErroDeNegocio
+from core.midi_validation import MAX_MIDI_SIZE_BYTES, validar_conteudo_midi
 from core.paths import ARQUIVOS_PATH, _garantir_dentro_da_raiz, resolver_caminho_seguro
 from core.supabase_client import supabase
 from core.temp_storage import arquivo_em_uso, arquivo_em_download
@@ -23,6 +24,7 @@ def baixar_e_extrair_partes(caminho_completo: str):
                 response = supabase.storage.from_("Arquivos MIDI").download(
                     caminho_completo
                 )
+                validar_conteudo_midi(response)
 
                 fd, caminho_temporario = tempfile.mkstemp(
                     prefix=".download_",
@@ -46,6 +48,9 @@ def baixar_e_extrair_partes(caminho_completo: str):
             finally:
                 if caminho_temporario and os.path.exists(caminho_temporario):
                     os.remove(caminho_temporario)
+
+        if os.path.getsize(caminho_local) > MAX_MIDI_SIZE_BYTES:
+            raise ErroDeNegocio("O arquivo MIDI excede o limite de 25 MB.")
 
         with arquivo_em_uso(caminho_local) as caminho_seguro:
             mid = mido.MidiFile(caminho_seguro, clip=True)

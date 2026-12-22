@@ -6,6 +6,7 @@ from fastapi import (
     BackgroundTasks,
     Depends,
     HTTPException,
+    Request,
 )
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
@@ -13,6 +14,7 @@ from pydantic import BaseModel, Field
 from fastapi import File, UploadFile
 
 from core.security import create_access_token, decode_access_token
+from core.rate_limit import limitar_requisicoes
 from services import auth_service
 
 from core.errors import ErroDeNegocio
@@ -87,7 +89,12 @@ def _enviar_email_seguro(destino: str, link: str) -> None:
 
 
 @router.post("/esqueci-senha")
-async def esqueci_senha(req: EsqueciSenhaRequest, background: BackgroundTasks):
+async def esqueci_senha(
+    req: EsqueciSenhaRequest,
+    background: BackgroundTasks,
+    request: Request,
+):
+    limitar_requisicoes(request, "esqueci-senha", 3, 15 * 60)
     email = req.email.strip().lower()
     try:
         token = password_reset_service.criar_solicitacao(email)
@@ -105,7 +112,8 @@ async def esqueci_senha(req: EsqueciSenhaRequest, background: BackgroundTasks):
 
 
 @router.post("/redefinir-senha")
-async def redefinir_senha(req: RedefinirSenhaRequest):
+async def redefinir_senha(req: RedefinirSenhaRequest, request: Request):
+    limitar_requisicoes(request, "redefinir-senha", 10, 15 * 60)
     try:
         password_reset_service.redefinir(req.token, req.senha)
     except ErroDeNegocio as e:
@@ -118,7 +126,8 @@ async def redefinir_senha(req: RedefinirSenhaRequest):
 
 
 @router.post("/registrar")
-async def registrar(req: RegistrarRequest):
+async def registrar(req: RegistrarRequest, request: Request):
+    limitar_requisicoes(request, "registrar", 5, 60 * 60)
     try:
         usuario = auth_service.registrar_usuario(
             nome=req.nome,
@@ -152,7 +161,8 @@ async def registrar(req: RegistrarRequest):
 
 
 @router.post("/login")
-async def login(req: LoginRequest):
+async def login(req: LoginRequest, request: Request):
+    limitar_requisicoes(request, "login", 10, 15 * 60)
     try:
         usuario = auth_service.autenticar_usuario(
             email=req.email,
@@ -276,9 +286,11 @@ async def excluir_conta(
 
 @router.post("/avatar")
 async def enviar_avatar(
+    request: Request,
     arquivo: UploadFile = File(...),
     usuario: dict = Depends(obter_usuario_autenticado),
 ):
+    limitar_requisicoes(request, "avatar", 5, 15 * 60)
     try:
         foto_perfil = auth_service.upload_avatar(
             usuario_id=usuario["id"],
