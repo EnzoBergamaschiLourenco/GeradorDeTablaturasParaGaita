@@ -241,6 +241,8 @@ export function useMidiPlayer() {
       }
     });
 
+    playerRef.current.polySynth.maxPolyphony = 1000;
+
     const baseTempo = sequenceRef.current?.tempos?.[0]?.qpm || 120;
     baseTempoRef.current = baseTempo;
     playerRef.current.setTempo(baseTempo * playbackSpeedRef.current);
