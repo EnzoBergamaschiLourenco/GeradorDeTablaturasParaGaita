@@ -382,6 +382,14 @@ REVOKE ALL PRIVILEGES ON TABLE
     public.password_resets
 FROM anon, authenticated;
 
+UPDATE storage.buckets
+SET file_size_limit = 26214400
+WHERE name = 'Arquivos MIDI';
+
+UPDATE storage.buckets
+SET file_size_limit = 5242880
+WHERE name = 'Fotos de perfil';
+
 -- Arquivos MIDI devem ser entregues pela API autenticada, não por URL pública.
 UPDATE storage.buckets
 SET public = false
@@ -389,7 +397,7 @@ WHERE name = 'Arquivos MIDI';
 
 DO $$
 DECLARE
-    v_bucket_id uuid;
+    v_bucket_id text;
 BEGIN
     SELECT id INTO v_bucket_id
     FROM storage.buckets
@@ -403,8 +411,8 @@ BEGIN
             'CREATE POLICY "deny_client_access_to_midi_bucket" '
             || 'ON storage.objects AS RESTRICTIVE FOR ALL '
             || 'TO anon, authenticated '
-            || 'USING (bucket_id <> %L::uuid) '
-            || 'WITH CHECK (bucket_id <> %L::uuid)',
+            || 'USING (bucket_id <> %L) '
+            || 'WITH CHECK (bucket_id <> %L)',
             v_bucket_id,
             v_bucket_id
         );
