@@ -79,6 +79,16 @@ def buscar_avaliacoes_midi(midi_ids: list[int]) -> list:
 
 
 def upload_arquivo_midi(musica_id: int, arquivo) -> dict:
+    musica = (
+        supabase_admin.table("musicas")
+        .select("id")
+        .eq("id", musica_id)
+        .limit(1)
+        .execute()
+    )
+    if not musica.data:
+        raise ValueError("A música selecionada não existe. Selecione a música novamente.")
+
     nome_original = os.path.basename(arquivo.filename or "arquivo.mid")
 
     extensao = os.path.splitext(nome_original)[1].lower()
@@ -101,16 +111,17 @@ def upload_arquivo_midi(musica_id: int, arquivo) -> dict:
     caminho = f"{musica_id}/{uuid.uuid4().hex}_{nome_seguro}"
     content_type = "audio/midi"
 
-    supabase_admin.storage.from_("Arquivos MIDI").upload(
-        caminho,
-        conteudo,
-        file_options={
-            "content-type": content_type,
-            "upsert": "false",
-        },
-    )
-
+    storage = supabase_admin.storage.from_("Arquivos MIDI")
     try:
+        storage.upload(
+            caminho,
+            conteudo,
+            file_options={
+                "content-type": content_type,
+                "upsert": "false",
+            },
+        )
+
         resposta = (
             supabase_admin.table("arquivos_midi")
             .insert({
@@ -127,8 +138,15 @@ def upload_arquivo_midi(musica_id: int, arquivo) -> dict:
         return resposta.data[0]
 
     except Exception:
-        # Evita deixar um arquivo órfão no Storage se o registro falhar.
-        supabase_admin.storage.from_("Arquivos MIDI").remove([caminho])
+        # Evita deixar um arquivo órfão no Storage se o envio ou registro falhar.
+        try:
+            storage.remove([caminho])
+        except Exception:
+            import logging
+            logging.getLogger(__name__).exception(
+                "Falha ao limpar objeto MIDI após erro no upload: %s",
+                caminho,
+            )
         raise
 
 def buscar_midi_por_path(caminho: str) -> dict | None:
