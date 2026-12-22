@@ -252,13 +252,14 @@ As funções privilegiadas são executáveis apenas pelo papel `service_role`; o
 
 O rate limiting e os locks de arquivos temporários são mantidos em memória. Mantenha `--workers 1` até substituir esses mecanismos por serviços compartilhados entre processos.
 
-### Migration complementar para curtidas
+### Migrations complementares para ações sociais e exclusão
 
-Antes de publicar esta atualização, execute no SQL Editor do Supabase:
+Execute no SQL Editor do Supabase, nesta ordem:
 
-`supabase/migrations/20261222210000_social_actions.sql`
+1. `supabase/migrations/20261222210000_social_actions.sql`
+2. `supabase/migrations/20261222223000_tablatura_delete_owner_check.sql`
 
-Execute-a depois da migration `20261222173000_security_integrity.sql`. Ela cria as RPCs seguras de curtir/descurtir e reforça o retorno transacional da exclusão de tablaturas.
+A primeira cria as RPCs seguras de curtir/descurtir e reforça o retorno transacional da exclusão de tablaturas. A segunda atualiza a RPC de exclusão para receber somente o ID da tablatura. Antes de chamá-la, o backend verifica diretamente no banco se o usuário autenticado pelo JWT é o proprietário. A RPC continua restrita ao papel `service_role` e remove curtidas e tablatura na mesma transação.
 
 ## Ajustar a polifonia do Magenta
 
