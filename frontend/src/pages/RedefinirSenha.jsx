@@ -84,6 +84,8 @@ export default function RedefinirSenha() {
         token,
         senha: senhaNova
       });
+      localStorage.removeItem('access_token');
+      localStorage.removeItem('usuarioLogado');
       setEstado('sucesso');
     } catch (err) {
       // 400 do backend => link inválido/expirado. Qualquer outra falha
