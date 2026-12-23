@@ -13,7 +13,7 @@ services:
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:?Configure FRONTEND_BASE_URL in the root .env}
       CORS_ORIGINS: ${CORS_ORIGINS:?Configure CORS_ORIGINS in the root .env}
     ports:
-      - "${BACKEND_PORT:-8000}:8000"
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
     volumes:
       - midiarchives:/app/midiarchives
     healthcheck:
@@ -35,7 +35,7 @@ services:
     restart: unless-stopped
     init: true
     ports:
-      - "${FRONTEND_PORT:-8081}:80"
+      - "127.0.0.1:${FRONTEND_PORT:-8081}:80"
     depends_on:
       backend:
         condition: service_healthy
