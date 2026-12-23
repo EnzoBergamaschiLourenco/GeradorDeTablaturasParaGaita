@@ -280,108 +280,126 @@ Procure por `maxPolyphony:` e confira se o valor está definido como `1000`. Se 
 - A auditoria de segurança do backend continua sendo uma atividade do projeto; a documentação das mudanças já realizadas não significa que todas as rotas, regras RLS e operações de Storage tenham sido definitivamente auditadas.
 
 
-## Hospedagem em VPS própria com Docker Compose
+## Hospedagem no BigasHosting (VPS própria)
 
-O repositório inclui uma implantação de referência para VPS Linux com Docker Engine e o plugin Docker Compose. O frontend é servido pelo Nginx em um container; a API roda em outro container FastAPI/Uvicorn. O banco e o Storage continuam no Supabase.
+A implantação usa Docker Compose, sem Nginx, Caddy, domínio ou HTTPS. O site e a API ficam acessíveis diretamente pelo IP do servidor e por portas diferentes. O banco de dados e o Storage continuam no Supabase.
 
 ### Arquitetura
 
-- Frontend: container Nginx, porta interna 80.
-- Backend: container FastAPI, porta interna 8000, **um worker**.
-- Cache de arquivos MIDI: volume Docker persistente `gerador-tablaturas-midiarchives`.
-- HTTPS: termina em um reverse proxy no host (Caddy, Nginx ou equivalente).
-- As portas dos containers são publicadas somente em `127.0.0.1`; não ficam expostas diretamente à internet.
+- Frontend React: container Node servindo o build estático com `serve`, porta interna 80.
+- Backend FastAPI: container Python/Uvicorn, porta interna 8000, **um worker**.
+- Cache e arquivos MIDI temporários: `/app/midiarchives` dentro do container, montado em volume Docker.
+- Limpeza: o backend percorre esse diretório e remove arquivos após 24 horas sem acesso; a rotina roda periodicamente. O volume não impede a limpeza dos arquivos.
+- Acesso público: `http://IP_DO_BIGASHOSTING:8081` (site) e `http://IP_DO_BIGASHOSTING:8000` (API).
 
-### Requisitos da VPS
+### Arquivos de ambiente
 
-- Linux 64-bit (Ubuntu 22.04/24.04 ou Debian 12/13).
-- Docker Engine e Docker Compose plugin.
-- Domínio ou subdomínios apontando para o IP público da VPS.
-- Firewall permitindo SSH e HTTP/HTTPS (22, 80 e 443, conforme sua configuração). Não exponha 8000 ou 8081 publicamente.
+São necessários somente **dois arquivos de exemplo**:
 
-### Preparação
+- `.env.example` na raiz: variáveis usadas pelo Docker Compose e a URL pública da API/frontend.
+- `backend/.env.example`: credenciais do Supabase, JWT e SMTP, que ficam exclusivamente no servidor.
 
-Na VPS, instale Docker Engine e o plugin Compose seguindo a documentação oficial da distribuição. Depois:
+Não é necessário `frontend/.env.example`: o Docker Compose passa `VITE_API_BASE_URL` como argumento de build para o frontend.
+
+### Preparação no BigasHosting
+
+Instale Docker Engine e o plugin Docker Compose no Debian do servidor. Depois:
 
 ```bash
+cd /opt
 git clone https://github.com/EnzoBergamaschiLourenco/GeradorDeTablaturasParaGaita.git
 cd GeradorDeTablaturasParaGaita
-cp .env.production.example .env
+cp .env.example .env
 cp backend/.env.example backend/.env
 ```
 
-Edite os dois arquivos. No `.env` da raiz, configure:
+Edite o arquivo `.env` da raiz. Substitua `IP_PUBLICO` pelo IP pelo qual os usuários acessarão o servidor:
 
-- `VITE_API_BASE_URL`: URL pública da API, por exemplo `https://api.seudominio.com`.
-- `FRONTEND_BASE_URL`: URL pública do frontend, por exemplo `https://tablaturas.seudominio.com`.
-- `CORS_ORIGINS`: exatamente a origem do frontend, sem barra final.
-- `FRONTEND_PORT=8081` e `BACKEND_PORT=8000` (portas locais do host; mantenha-as assim salvo conflito).
+- `VITE_API_BASE_URL=http://IP_PUBLICO:8000`
+- `FRONTEND_BASE_URL=http://IP_PUBLICO:8081`
+- `CORS_ORIGINS=http://IP_PUBLICO:8081`
+- `FRONTEND_PORT=8081`
+- `BACKEND_PORT=8000`
 
-Em `backend/.env`, preencha as credenciais reais do Supabase, gere uma `JWT_SECRET_KEY` exclusiva e configure SMTP. Nunca coloque segredos no `.env` da raiz nem em variáveis `VITE_*`. Restrinja os arquivos:
-
-```bash
-chmod 600 .env backend/.env
-```
+Edite `backend/.env` e preencha as credenciais reais do Supabase, uma chave `JWT_SECRET_KEY` forte e os dados SMTP. Não coloque segredos no arquivo da raiz nem em variáveis `VITE_*`.
 
 Gere uma chave JWT no servidor:
 
 ```bash
 python3 -c "import secrets; print(secrets.token_urlsafe(48))"
+chmod 600 .env backend/.env
 ```
+
+### Verificar portas antes de subir
+
+Antes de iniciar os containers, confira se as portas 8081 e 8000 estão livres no BigasHosting:
+
+```bash
+sudo ss -ltnp | grep -E ':(8000|8081)\\b' || true
+docker ps --format 'table {{.Names}}\\t{{.Ports}}'
+```
+
+Se aparecer algum processo ou container usando uma dessas portas, escolha outras portas no arquivo `.env`. Por exemplo, se 8081 estiver ocupada, defina `FRONTEND_PORT=8082`; se 8000 estiver ocupada, defina `BACKEND_PORT=8001`. Atualize também as URLs `VITE_API_BASE_URL`, `FRONTEND_BASE_URL` e `CORS_ORIGINS` para refletir as portas escolhidas.
 
 ### Subir e atualizar
 
+Valide as variáveis e a composição:
+
 ```bash
 docker compose config
+```
+
+Suba os containers:
+
+```bash
 docker compose up -d --build
 docker compose ps
 docker compose logs -f --tail=100
 ```
 
-O comando `docker compose config` valida a composição e aponta variáveis ausentes antes da inicialização. Para atualizar depois de um commit:
+Depois, acesse `http://IP_DO_BIGASHOSTING:8081`. A API estará em `http://IP_DO_BIGASHOSTING:8000` e o health check em `http://IP_DO_BIGASHOSTING:8000/health`.
+
+Para atualizar após mudanças no GitHub:
 
 ```bash
 git pull
 docker compose up -d --build
 ```
 
-Para parar sem apagar o volume de MIDI:
+Para parar os containers sem apagar o volume de arquivos MIDI:
 
 ```bash
 docker compose down
 ```
 
-**Não use `docker compose down -v`** a menos que queira apagar também o volume persistente de arquivos MIDI.
+Não use `docker compose down -v` a menos que queira apagar o volume inteiro. A rotina da aplicação remove os arquivos MIDI inativos após 24 horas, inclusive os armazenados no volume.
 
-### Reverse proxy e HTTPS
+### Acesso pela internet
 
-Configure o reverse proxy instalado no host para encaminhar:
+O BigasHosting está conectado à rede local. Para acessar pelo IP público da conexão residencial, será necessário:
 
-- `tablaturas.seudominio.com` → `http://127.0.0.1:8081`
-- `api.seudominio.com` → `http://127.0.0.1:8000`
+1. Configurar no roteador o encaminhamento TCP das portas escolhidas para o IP LAN do BigasHosting (atualmente `192.168.0.10`, se esse endereço ainda estiver reservado).
+2. Liberar as mesmas portas no firewall do Debian e em qualquer firewall do roteador.
+3. Verificar se o provedor fornece IPv4 público e não utiliza CGNAT. Sob CGNAT, o encaminhamento convencional de portas não funcionará.
 
-Ative certificados TLS/HTTPS no proxy (por exemplo, Caddy com DNS público apontado corretamente). Um exemplo de Caddyfile está em `deploy/Caddyfile.example`. Depois que o HTTPS estiver ativo, atualize `.env` da raiz para usar URLs `https://` em `VITE_API_BASE_URL`, `FRONTEND_BASE_URL` e `CORS_ORIGINS`, e reconstrua:
+Se o acesso for somente pela rede Tailscale, use o IP Tailscale do BigasHosting nas URLs do arquivo raiz e não abra portas no roteador. O endereço do frontend será `http://IP_TAILSCALE:8081`.
 
-```bash
-docker compose up -d --build
-```
+**Atenção:** HTTP sem TLS não criptografa login, tokens ou dados transmitidos. Isso é especialmente importante se a aplicação ficar acessível pela internet pública. Não use redes Wi-Fi públicas para acessar a aplicação nesse modo.
 
-O endereço da API é embutido no bundle do frontend durante o build. Alterar `VITE_API_BASE_URL` exige reconstruir o container frontend.
+### Limites operacionais
 
-### Persistência e limites operacionais
+- Mantenha `--workers 1`: os locks de arquivos em uso, os locks de download e o rate limit atual são mantidos em memória pelo processo.
+- Não execute mais de uma réplica do backend.
+- O volume Docker preserva o diretório entre recriações dos containers, enquanto a rotina da aplicação elimina os arquivos inativos.
+- O volume não substitui backup dos dados originais no Supabase.
+- O endpoint `/health` verifica somente se a API responde; não testa Supabase, Storage ou SMTP.
 
-- O volume `gerador-tablaturas-midiarchives` mantém o cache local entre recriações do container. Faça backup se quiser preservar o cache; os arquivos originais permanecem no Storage do Supabase.
-- O backend usa rate limit e locks em memória. Mantenha exatamente um worker e uma única réplica do backend. Não escale horizontalmente sem migrar esses mecanismos para armazenamento compartilhado.
-- O volume não substitui backup do Supabase. Configure backup independente para os dados importantes.
-- Configure limite de tamanho de corpo no reverse proxy para uploads e monitore espaço em disco.
-- O endpoint `/health` fornece um status simples para health checks; não substitui monitoramento de banco, Storage ou SMTP.
+### Antes de liberar o acesso
 
-### Antes de abrir ao público
+1. Confirme que as migrations de `supabase/migrations/` foram executadas no projeto Supabase, na ordem documentada acima.
+2. Confirme que os buckets `Arquivos MIDI` e `Fotos de perfil` existem e têm as políticas esperadas.
+3. Confira as portas e o firewall.
+4. Teste cadastro, login, recuperação de senha, upload, criação/edição/exclusão de tablaturas, curtidas e reprodução MIDI.
+5. Confira os logs dos containers e o espaço em disco.
 
-1. Execute as três migrations listadas acima no projeto Supabase, na ordem indicada, após backup.
-2. Confirme que os buckets `Arquivos MIDI` e `Fotos de perfil` existem e têm as políticas/privacidade esperadas. As migrations não substituem a criação/validação manual de todos os buckets.
-3. Confirme domínio, HTTPS, SMTP, CORS e variáveis de ambiente.
-4. Teste cadastro, login, recuperação de senha, upload de avatar/MIDI, criação/edição/exclusão de tablatura, curtidas e reprodução MIDI.
-5. Confira `docker compose logs` e monitore uso de disco e memória.
-
-A configuração Docker é uma base de implantação; o primeiro deploy ainda exige preencher segredos, configurar DNS/TLS e validar o projeto Supabase.
+A configuração do repositório prepara os containers, mas o primeiro deploy depende da configuração de rede do BigasHosting e das credenciais reais do Supabase/SMTP.
