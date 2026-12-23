@@ -62,7 +62,7 @@ def health_check():
 
 # --- CONFIGURAÇÃO DO CORS ---
 # Em desenvolvimento, localhost:5173 é permitido por padrão. Em produção,
-# configure explicitamente CORS_ORIGINS com as origens HTTPS do frontend.
+# configure explicitamente CORS_ORIGINS com a origem do frontend em produção.
 _origens_configuradas = [
     o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()
 ]
