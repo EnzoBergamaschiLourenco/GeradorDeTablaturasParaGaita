@@ -278,3 +278,110 @@ Procure por `maxPolyphony:` e confira se o valor está definido como `1000`. Se 
 - Não confie em IDs de usuário enviados pelo cliente para autorizar operações.
 - Mantenha a API com um único worker enquanto os locks de arquivos forem locais ao processo.
 - A auditoria de segurança do backend continua sendo uma atividade do projeto; a documentação das mudanças já realizadas não significa que todas as rotas, regras RLS e operações de Storage tenham sido definitivamente auditadas.
+
+
+## Hospedagem em VPS própria com Docker Compose
+
+O repositório inclui uma implantação de referência para VPS Linux com Docker Engine e o plugin Docker Compose. O frontend é servido pelo Nginx em um container; a API roda em outro container FastAPI/Uvicorn. O banco e o Storage continuam no Supabase.
+
+### Arquitetura
+
+- Frontend: container Nginx, porta interna 80.
+- Backend: container FastAPI, porta interna 8000, **um worker**.
+- Cache de arquivos MIDI: volume Docker persistente `gerador-tablaturas-midiarchives`.
+- HTTPS: termina em um reverse proxy no host (Caddy, Nginx ou equivalente).
+- As portas dos containers são publicadas somente em `127.0.0.1`; não ficam expostas diretamente à internet.
+
+### Requisitos da VPS
+
+- Linux 64-bit (Ubuntu 22.04/24.04 ou Debian 12/13).
+- Docker Engine e Docker Compose plugin.
+- Domínio ou subdomínios apontando para o IP público da VPS.
+- Firewall permitindo SSH e HTTP/HTTPS (22, 80 e 443, conforme sua configuração). Não exponha 8000 ou 8081 publicamente.
+
+### Preparação
+
+Na VPS, instale Docker Engine e o plugin Compose seguindo a documentação oficial da distribuição. Depois:
+
+```bash
+git clone https://github.com/EnzoBergamaschiLourenco/GeradorDeTablaturasParaGaita.git
+cd GeradorDeTablaturasParaGaita
+cp .env.production.example .env
+cp backend/.env.example backend/.env
+```
+
+Edite os dois arquivos. No `.env` da raiz, configure:
+
+- `VITE_API_BASE_URL`: URL pública da API, por exemplo `https://api.seudominio.com`.
+- `FRONTEND_BASE_URL`: URL pública do frontend, por exemplo `https://tablaturas.seudominio.com`.
+- `CORS_ORIGINS`: exatamente a origem do frontend, sem barra final.
+- `FRONTEND_PORT=8081` e `BACKEND_PORT=8000` (portas locais do host; mantenha-as assim salvo conflito).
+
+Em `backend/.env`, preencha as credenciais reais do Supabase, gere uma `JWT_SECRET_KEY` exclusiva e configure SMTP. Nunca coloque segredos no `.env` da raiz nem em variáveis `VITE_*`. Restrinja os arquivos:
+
+```bash
+chmod 600 .env backend/.env
+```
+
+Gere uma chave JWT no servidor:
+
+```bash
+python3 -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+### Subir e atualizar
+
+```bash
+docker compose config
+docker compose up -d --build
+docker compose ps
+docker compose logs -f --tail=100
+```
+
+O comando `docker compose config` valida a composição e aponta variáveis ausentes antes da inicialização. Para atualizar depois de um commit:
+
+```bash
+git pull
+docker compose up -d --build
+```
+
+Para parar sem apagar o volume de MIDI:
+
+```bash
+docker compose down
+```
+
+**Não use `docker compose down -v`** a menos que queira apagar também o volume persistente de arquivos MIDI.
+
+### Reverse proxy e HTTPS
+
+Configure o reverse proxy instalado no host para encaminhar:
+
+- `tablaturas.seudominio.com` → `http://127.0.0.1:8081`
+- `api.seudominio.com` → `http://127.0.0.1:8000`
+
+Ative certificados TLS/HTTPS no proxy (por exemplo, Caddy com DNS público apontado corretamente). Um exemplo de Caddyfile está em `deploy/Caddyfile.example`. Depois que o HTTPS estiver ativo, atualize `.env` da raiz para usar URLs `https://` em `VITE_API_BASE_URL`, `FRONTEND_BASE_URL` e `CORS_ORIGINS`, e reconstrua:
+
+```bash
+docker compose up -d --build
+```
+
+O endereço da API é embutido no bundle do frontend durante o build. Alterar `VITE_API_BASE_URL` exige reconstruir o container frontend.
+
+### Persistência e limites operacionais
+
+- O volume `gerador-tablaturas-midiarchives` mantém o cache local entre recriações do container. Faça backup se quiser preservar o cache; os arquivos originais permanecem no Storage do Supabase.
+- O backend usa rate limit e locks em memória. Mantenha exatamente um worker e uma única réplica do backend. Não escale horizontalmente sem migrar esses mecanismos para armazenamento compartilhado.
+- O volume não substitui backup do Supabase. Configure backup independente para os dados importantes.
+- Configure limite de tamanho de corpo no reverse proxy para uploads e monitore espaço em disco.
+- O endpoint `/health` fornece um status simples para health checks; não substitui monitoramento de banco, Storage ou SMTP.
+
+### Antes de abrir ao público
+
+1. Execute as três migrations listadas acima no projeto Supabase, na ordem indicada, após backup.
+2. Confirme que os buckets `Arquivos MIDI` e `Fotos de perfil` existem e têm as políticas/privacidade esperadas. As migrations não substituem a criação/validação manual de todos os buckets.
+3. Confirme domínio, HTTPS, SMTP, CORS e variáveis de ambiente.
+4. Teste cadastro, login, recuperação de senha, upload de avatar/MIDI, criação/edição/exclusão de tablatura, curtidas e reprodução MIDI.
+5. Confira `docker compose logs` e monitore uso de disco e memória.
+
+A configuração Docker é uma base de implantação; o primeiro deploy ainda exige preencher segredos, configurar DNS/TLS e validar o projeto Supabase.
