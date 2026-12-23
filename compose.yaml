@@ -1,0 +1,51 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: gerador-tablaturas-backend:latest
+    container_name: gerador-tablaturas-backend
+    restart: unless-stopped
+    init: true
+    env_file:
+      - ./backend/.env
+    environment:
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:?Configure FRONTEND_BASE_URL in the root .env}
+      CORS_ORIGINS: ${CORS_ORIGINS:?Configure CORS_ORIGINS in the root .env}
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - midiarchives:/app/midiarchives
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    stop_grace_period: 30s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:?Configure VITE_API_BASE_URL in the root .env}
+    image: gerador-tablaturas-frontend:latest
+    container_name: gerador-tablaturas-frontend
+    restart: unless-stopped
+    init: true
+    ports:
+      - "${FRONTEND_PORT:-8081}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+volumes:
+  midiarchives:
+    name: gerador-tablaturas-midiarchives
