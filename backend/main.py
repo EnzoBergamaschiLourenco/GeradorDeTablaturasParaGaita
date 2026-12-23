@@ -54,12 +54,19 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 
+
+@app.get("/health", include_in_schema=False)
+def health_check():
+    """Endpoint simples para health checks do container e do proxy."""
+    return {"status": "ok"}
+
 # --- CONFIGURAÇÃO DO CORS ---
-# Origens liberadas: localhost:5173 (Vite dev) + as que estiverem em
-# CORS_ORIGINS no .env (lista separada por vírgula), útil ao hospedar o front.
-_origens = ["http://localhost:5173"] + [
+# Em desenvolvimento, localhost:5173 é permitido por padrão. Em produção,
+# configure explicitamente CORS_ORIGINS com as origens HTTPS do frontend.
+_origens_configuradas = [
     o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()
 ]
+_origens = _origens_configuradas or ["http://localhost:5173"]
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_origens,
