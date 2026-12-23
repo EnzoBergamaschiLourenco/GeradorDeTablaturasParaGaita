@@ -1,0 +1,10 @@
+# Substitua pelos domínios que apontam para o IP público desta VPS.
+tablaturas.seudominio.com {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:8081
+}
+
+api.seudominio.com {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:8000
+}
